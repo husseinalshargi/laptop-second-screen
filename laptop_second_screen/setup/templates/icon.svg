@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="main" gradientUnits="userSpaceOnUse" x1="50" y1="27" x2="118" y2="103">
+      <stop offset="0" stop-color="#ffd76e"/><stop offset="1" stop-color="#ff7043"/>
+    </linearGradient>
+    <linearGradient id="second" gradientUnits="userSpaceOnUse" x1="10" y1="27" x2="46" y2="103">
+      <stop offset="0" stop-color="#7df3d3"/><stop offset="1" stop-color="#14a098"/>
+    </linearGradient>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="60" y2="0">
+      <stop offset="0" stop-color="#7df3d3" stop-opacity=".18"/><stop offset="1" stop-color="#ffd76e" stop-opacity=".78"/>
+    </linearGradient>
+  </defs>
+  <!-- The light that goes from one screen to the other -->
+  <path fill="url(#light)" d="M10 27H50L66 97H26z"/>
+  <!-- The second laptop -->
+  <path fill="none" stroke="url(#second)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" d="M10 27L26 97H46"/>
+  <!-- The main laptop -->
+  <path fill="none" stroke="url(#main)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" d="M50 27L66 97H118"/>
+</svg>

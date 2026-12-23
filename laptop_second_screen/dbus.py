@@ -1,0 +1,57 @@
+"""Small helpers to talk to KDE and other services over D-Bus."""
+import re
+import time
+
+from gi.repository import Gio, GLib
+
+from . import APP_ID, APP_NAME, STOP
+
+
+def session_bus():
+    return Gio.bus_get_sync(Gio.BusType.SESSION)
+
+
+def call(bus, service, path, interface, method, arguments=None, timeout=3000):
+    """Makes one D-Bus call and returns the answer. Raises GLib.Error if it fails."""
+    flags = Gio.DBusCallFlags.NONE
+    return bus.call_sync(service, path, interface, method, arguments, None, flags, timeout, None).unpack()
+
+
+def handle_events():
+    """Lets signals in that have arrived. Without this, nobody would notice them."""
+    context = GLib.MainContext.default()
+    while context.iteration(False):
+        pass
+
+
+def wait_for(ready, seconds, meanwhile=lambda: None, even_when_stopping=False):
+    """Handles signals until ready() is true. Returns False when it takes too long."""
+    context = GLib.MainContext.default()
+    end = time.monotonic() + seconds
+
+    # Wake up four times a second, even when no signal comes
+    timer = GLib.timeout_add(250, lambda: True)
+    try:
+        while not ready():
+            if (STOP.is_set() and not even_when_stopping) or time.monotonic() > end:
+                return False
+            meanwhile()
+            context.iteration(True)
+        return True
+    finally:
+        GLib.source_remove(timer)
+
+
+def notify(title, text):
+    """Shows a KDE notification for five seconds."""
+    hints = {"desktop-entry": GLib.Variant("s", APP_ID)}
+    message = GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, APP_ID, title, text, [], hints, 5000))
+    call(session_bus(), "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+         "org.freedesktop.Notifications", "Notify", message)
+
+
+def kde_version():
+    """The version of KDE that is running now, for example (6, 8)."""
+    text = call(session_bus(), "org.kde.KWin", "/KWin", "org.kde.KWin", "supportInformation")[0]
+    major, minor = re.search(r"KWin version: (\d+)\.(\d+)", text).groups()
+    return int(major), int(minor)

@@ -1,0 +1,10 @@
+line-length = 120
+extend-exclude = ["build", "dist"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RET", "PL", "RUF"]
+ignore = [
+    "PLR0913", "PLR0917",  # many arguments are fine when their names are clear
+    "PLR2004",  # so are plain numbers with a comment
+    "PLC0415",  # app.py only loads the half that a laptop needs
+]

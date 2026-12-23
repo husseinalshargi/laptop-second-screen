@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Laptop Second Screen
+Comment=Turn the second screen on or off
+Exec="@APP@" toggle
+Icon=@ID@
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Keywords=monitor;display;screen;laptop;extend;
+X-KDE-Shortcuts=Meta+Shift+P

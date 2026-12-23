@@ -1,0 +1,137 @@
+"""How the laptops find each other. The second laptop announces itself on the network, and the main laptop looks."""
+import ipaddress
+import socket
+import ssl
+from contextlib import suppress
+from functools import cache
+
+from gi.repository import Gio, GLib
+
+from .. import log
+from ..dbus import call, wait_for
+from ..files import recall
+from .link import Link
+
+# KEEP both the same on the two laptops, or they do not find each other.
+# KEEP the port between 1714 and 1764. Many KDE systems open these for KDE Connect, which itself starts at 1716.
+# With another port, people have to change the firewall of the second laptop.
+PORT = 1715
+SERVICE = "_second-screen._tcp"
+
+# Avahi is the Linux service that finds devices on the local network
+AVAHI = "org.freedesktop.Avahi"
+
+# For Avahi: use every network card, with IPv4 and IPv6
+ANY = -1
+
+
+def listen():
+    """Second laptop: opens the port that the main laptop connects to."""
+    if socket.has_dualstack_ipv6():
+        return socket.create_server(("", PORT), family=socket.AF_INET6, dualstack_ipv6=True)
+    return socket.create_server(("", PORT))
+
+
+def is_nearby(address):
+    """True for an address in a home or office network, false for one on the internet."""
+    address = ipaddress.ip_address(address.removeprefix("::ffff:"))
+    return address.is_private or address.is_link_local
+
+
+def announce(old=None):
+    """Second laptop: tells the network that it is here, and takes the old announcement back. Returns the new one."""
+    bus = _system_bus()
+    entry = GLib.Variant("(iiussssqaay)", (ANY, ANY, 0, socket.gethostname(), SERVICE, "", "", PORT, []))
+    if old:
+        with suppress(GLib.Error):
+            call(bus, AVAHI, old, f"{AVAHI}.EntryGroup", "Free")
+    try:
+        new = call(bus, AVAHI, "/", f"{AVAHI}.Server", "EntryGroupNew")[0]
+        call(bus, AVAHI, new, f"{AVAHI}.EntryGroup", "AddService", entry)
+        call(bus, AVAHI, new, f"{AVAHI}.EntryGroup", "Commit")
+        return new
+    except GLib.Error as error:
+        log("could not announce this laptop on the network:", error.message)
+        return None
+
+
+def find(key, everywhere):
+    """Main laptop: a connection to the second laptop, or None."""
+    # Most of the time it still has the address from last time
+    last = recall("address")
+    link = connect(last, key) if last else None
+    if link or not everywhere:
+        return link
+
+    # Otherwise ask the whole network
+    for address in _announced_addresses():
+        if address != last and (link := connect(address, key)):
+            return link
+    return None
+
+
+def connect(address, key):
+    """A connection to the second laptop at this address, or None."""
+    try:
+        sock = socket.create_connection((address, PORT), timeout=1.5)
+    except OSError:
+        return None
+
+    # Somebody answered. Now see if it has our key.
+    try:
+        return Link(sock, key, main=True)
+    except ssl.SSLError as error:
+        log(f"{address} answered, but it has another key ({error.reason})")
+    except OSError:
+        pass
+    sock.close()
+    return None
+
+
+@cache
+def _system_bus():
+    """KEEP this connection for as long as the app runs, because the announcement ends with it."""
+    return Gio.bus_get_sync(Gio.BusType.SYSTEM)
+
+
+def _announced_addresses():
+    """Where second laptops have announced themselves, IPv4 first."""
+    bus = _system_bus()
+    found, done, addresses = [], [], []
+
+    def heard(_bus, _sender, _path, _interface, signal, details):
+        if signal == "ItemNew":
+            found.append(details.unpack()[:5])
+        elif signal == "AllForNow":
+            done.append(True)
+
+    # KEEP listening before asking, or a fast answer is missed
+    listening = bus.signal_subscribe(AVAHI, f"{AVAHI}.ServiceBrowser", None, None, None,
+                                     Gio.DBusSignalFlags.NONE, heard)
+    try:
+        question = GLib.Variant("(iissu)", (ANY, ANY, SERVICE, "", 0))
+        browser = call(bus, AVAHI, "/", f"{AVAHI}.Server", "ServiceBrowserNew", question)[0]
+        wait_for(lambda: done, seconds=2)
+        call(bus, AVAHI, browser, f"{AVAHI}.ServiceBrowser", "Free")
+    except GLib.Error as error:
+        log("could not search the network:", error.message)
+    finally:
+        bus.signal_unsubscribe(listening)
+
+    # An old announcement may not answer anymore. The others still count.
+    for announcement in found:
+        with suppress(GLib.Error, OSError):
+            addresses.append(_address_of(bus, announcement))
+    return sorted(set(addresses), key=lambda address: ":" in address)
+
+
+def _address_of(bus, announcement):
+    """Turns one announcement into an address."""
+    card, protocol, name, kind, domain = announcement
+    question = GLib.Variant("(iisssiu)", (card, protocol, name, kind, domain, protocol, 0))
+    address = call(bus, AVAHI, "/", f"{AVAHI}.Server", "ResolveService", question)[7]
+
+    # A local IPv6 address only works together with the name of its network card
+    if ":" in address and ipaddress.ip_address(address).is_link_local:
+        address += f"%{socket.if_indextoname(card)}"
+    return address

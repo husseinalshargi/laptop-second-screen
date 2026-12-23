@@ -1,0 +1,28 @@
+#!/usr/bin/python3 -sE
+"""Starts Laptop Second Screen from this folder. In the AppImage, this same file is called AppRun."""
+import sys
+
+
+def missing():
+    """What this system lacks, or None."""
+    # Older versions cannot encrypt with a shared key
+    if sys.version_info < (3, 13):
+        return "Python 3.13 or newer"
+    try:
+        import gi
+        gi.require_version("Gst", "1.0")
+        gi.require_version("GstApp", "1.0")
+    except (ImportError, ValueError):
+        return "PyGObject and GStreamer"
+    return None
+
+
+if lack := missing():
+    print(f"Laptop Second Screen needs {lack}. The README lists the packages for each system.", file=sys.stderr)
+
+    # KEEP this number. It tells the service not to try again.
+    sys.exit(78)
+
+from laptop_second_screen.app import main  # noqa: E402
+
+main()

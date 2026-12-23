@@ -1,0 +1,50 @@
+"""The service on the second laptop. It waits for the main laptop and shows its picture."""
+import time
+
+from gi.repository import GLib
+
+from .. import APP_ID, STOP, log
+from ..dbus import session_bus
+from ..network.finder import announce
+from ..settings import SetupProblem
+from ..video import decoders, pipeline
+from .door import Door
+from .showing import show
+
+# Seconds between two announcements on the network
+ANNOUNCE_EVERY = 60
+
+
+def run(key):
+    """Waits for the main laptop and shows its picture, again and again, until the service is stopped."""
+    pipeline.prepare()
+    bus = session_bus()
+
+    # KEEP this. The window gets this name, and the window rule in kde/changes.py looks for it.
+    GLib.set_prgname(APP_ID)
+
+    door, able = Door(key), {}
+    announcement, next_time = None, 0
+    log("waiting for the main laptop")
+    while not STOP.is_set():
+        # KEEP repeating this. Other laptops forget the announcement when the network service restarts.
+        if time.monotonic() > next_time:
+            announcement = announce(announcement)
+            next_time = time.monotonic() + ANNOUNCE_EVERY
+
+        # Which kinds of video can this laptop show?
+        able = able or decoders.find_working()
+        if not able:
+            raise SetupProblem("this laptop cannot show H.264 or H.265 video, see the README for the packages")
+        if link := door.next_guest(1):
+            _show_until_it_ends(link, bus, able)
+
+
+def _show_until_it_ends(link, bus, able):
+    try:
+        reason = show(link, bus, able)
+    except (OSError, GLib.Error, RuntimeError) as error:
+        # KEEP only the text. The error itself holds on to the old video, about 90 MB of graphics memory.
+        reason = str(error)
+    link.close()
+    log(f"second screen ended: {reason} ({link.pictures} pictures)")
