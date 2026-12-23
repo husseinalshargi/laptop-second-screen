@@ -1,0 +1,38 @@
+# Installs the packages for real on every system from the README, and tests the app there.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    strategy:
+      # When one system has a problem, still look at the others
+      fail-fast: false
+      matrix:
+        # These small images lack what every desktop has, so prepare them first
+        include:
+          - {system: "archlinux:latest", prepare: "pacman -Syu --noconfirm python"}
+          - {system: "debian:13", prepare: "apt-get update && apt-get install -y python3"}
+          - {system: "ubuntu:26.04", prepare: "apt-get update && apt-get install -y python3"}
+          - {system: "fedora:43", prepare: "dnf install -y python3"}
+          - {system: "fedora:44", prepare: "dnf install -y python3"}
+          - {system: "opensuse/tumbleweed", prepare: "zypper --non-interactive install python3 tar gzip"}
+    steps:
+      - run: ${{ matrix.prepare }}
+      - uses: actions/checkout@v5
+      - name: Install the packages
+        run: python3 tests/real/packages_check.py
+      - name: Unit tests
+        run: python3 -W ignore -m unittest discover tests/unit
+
+      # These computers have no graphics chip, so this shows what a laptop without a usable one can do
+      - name: Make and show video with the processor
+        run: |
+          python3 tests/real/hardware_check.py processor | tee shown
+          grep -q ' ok' shown
