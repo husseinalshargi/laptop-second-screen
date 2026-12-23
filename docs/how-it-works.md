@@ -70,5 +70,8 @@ python3 tests/real/picture_check.py        # the second laptop's side in an invi
 python3 tests/real/hardware_check.py       # every encoder, and the best decoder for each kind of video
 ```
 
+GitHub runs the first line on every system from the README, after it has installed the packages there for real. It also
+makes and shows video there with the processor.
+
 Run the last two after a change to the video. They find pictures that are late, missing, damaged or in the wrong place.
 `hardware_check.py` uses your real graphics chip, so save your work before you run it.
