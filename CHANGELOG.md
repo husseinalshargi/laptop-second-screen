@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.1
+
+- One line installs the app, the same on both laptops. It brings the missing packages and asks what it needs to know.
+- Signing out, restarting or turning off the second laptop no longer waits for minutes.
+
 ## 0.1.0
 
 The first version.
