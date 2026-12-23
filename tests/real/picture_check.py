@@ -67,6 +67,7 @@ def act_as_main_laptop():
         check_after_signing_in()
         check_while_working()
         check_deleted_desktop()
+        check_signing_out()
         check_memory_comes_back()
     except Exception as error:
         check("no errors", False, repr(error))
@@ -139,6 +140,20 @@ def check_deleted_desktop():
     desktop, window = look(APP_ID)
     check("a deleted desktop comes back", desktop["all"] == ["Desktop 1", "Second screen"], desktop["all"])
     check("the picture is on the new one", window.get("desktops") == ["Second screen"], window.get("desktops"))
+    link.close()
+
+
+def check_signing_out():
+    """When the user signs out, KDE closes every window. It waits for minutes when one of them stays open."""
+    link, _hello = connect()
+    link.send(stored_pictures()[0], 1)
+    time.sleep(1)
+
+    # KEEP this shorter than link.SILENCE. After that time, a quiet connection ends by itself, and the window with it.
+    close_all = ["busctl", "--user", "--timeout=2", "call", "org.kde.KWin", "/Session", "org.kde.KWin.Session",
+                 "closeWaylandWindows"]
+    answer = subprocess.run(close_all, capture_output=True, text=True, check=False)
+    check("KDE can sign out while the picture is there", answer.stdout == "b true\n", answer.stderr.strip())
     link.close()
 
 

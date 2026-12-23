@@ -18,6 +18,9 @@ from ..video.pipeline import Gst, problem_with, start, stop
 # This KDE service keeps the screen on, unlocked and awake
 AWAKE = "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
 
+# What GStreamer says when KDE or the user closes the picture's window
+WINDOW_CLOSED = "Output window was closed"
+
 
 def show(link, bus, able):
     """Shows the picture until something ends it, and returns the reason.
@@ -66,6 +69,9 @@ def _watch(link, bus, player):
             if restarted:
                 return "KDE's window manager has restarted"
             if problem := problem_with(player):
+                # The video itself is fine then, so show() must not give up this kind of video
+                if problem == WINDOW_CLOSED:
+                    return problem
                 raise RuntimeError(problem)
 
             # The first picture is here

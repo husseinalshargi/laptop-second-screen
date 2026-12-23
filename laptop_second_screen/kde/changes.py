@@ -69,7 +69,8 @@ def _window_rule():
         "layer": "fullscreen",
         "skiptaskbar": "true",
         "skipswitcher": "true",
-        "closeable": "false",
+        # KEEP this true. When the user signs out, KDE waits for minutes for a window that it cannot close.
+        "closeable": "true",
     }
 
     # In KDE's rules, the number 2 means "always"

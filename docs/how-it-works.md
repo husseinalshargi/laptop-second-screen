@@ -46,6 +46,7 @@ Comments that start with `KEEP` mark these places in the code.
 | `is-live=true` on both ends of the video | the last letter you type shows up late |
 | sending the last H.264 picture twice | the same, on laptops without H.265 |
 | `acceptfocus` and `layer` in the window rule | KDE jumps to the picture, or its panel covers it |
+| `closeable` in the window rule | the second laptop waits for minutes when its user signs out |
 | saving the permission after every start | KDE asks every time |
 | waiting for `has_room()` before every picture | the picture gets later and later on a slow network |
 | only the text of an error, not the error itself | about 90 MB of graphics memory stay behind after every connection |
