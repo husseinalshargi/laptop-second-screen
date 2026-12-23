@@ -3,14 +3,22 @@ import signal
 import sys
 
 from . import STOP, __version__, files, log, settings
+from .setup import packages
 
 HELP = f"""Laptop Second Screen {__version__}
 
-  laptop-second-screen install main     set up the laptop you work on, and show a code
-  laptop-second-screen install second   set up the laptop that becomes the screen, and ask for the code
-  laptop-second-screen install          set this laptop up again after you moved the app
+  laptop-second-screen install          set this laptop up, also after you moved or updated the app
+  laptop-second-screen install main     pair again with a new code, on the laptop you work on
+  laptop-second-screen install second   pair again with a new code, on the laptop that becomes the screen
   laptop-second-screen toggle           turn the second screen on or off
   laptop-second-screen remove           take the app out of this laptop
+"""
+
+QUESTION = """
+Which laptop is this?
+
+    1  the one you work on
+    2  the one that becomes the second screen
 """
 
 
@@ -21,24 +29,28 @@ def main():
         # KEEP this number. It tells the service not to try again.
         log(problem)
         sys.exit(78)
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nStopped.")
 
 
 def _do(words):
     match words:
         case ["--version"]:
             print(__version__)
+        case ["install"]:
+            _set_up()
+        case ["install", "main" | "second" as role]:
+            _set_up(role)
         case ["run"]:
+            packages.check()
             _run_service()
         case ["toggle"]:
+            packages.check()
             from .setup import install
             install.toggle()
-        case ["install", "main" | "second" as role]:
-            _pair(role)
-        case ["install"]:
-            from .setup import install
-            install.install(settings.load()["role"])
         case ["remove"]:
             # KEEP this working without the settings, because they may be the reason to remove the app
+            packages.check()
             from .setup import install
             install.remove()
         case _:
@@ -66,19 +78,46 @@ def _run_service():
         run(key)
 
 
+def _set_up(role=None):
+    """Sets this laptop up. With a role, it is always paired again."""
+    packages.prepare()
+    from .setup import install
+    install.check_kde()
+
+    # A laptop that is paired already stays paired, for example after an update
+    current = settings.load()["role"]
+    if not role and current and files.load_key():
+        install.install(current)
+        print(f'Done, and still paired. For a new code, run this app with "install {current}".')
+        return
+
+    if not role:
+        print(QUESTION)
+        role = _ask("Type 1 or 2: ", {"1": "main", "2": "second"}.get)
+    _pair(role)
+
+
 def _pair(role):
-    """Sets this laptop up with a new code. The main laptop shows it, and the second one asks for it."""
+    """Pairs this laptop with a new code. The main laptop shows it, and the second one asks for it."""
     from .network import pairing
     from .setup import install
-    code = pairing.new_code() if role == "main" else input("The code from the main laptop: ")
-    key = pairing.key_from(code)
-    if not key:
-        raise settings.SetupProblem("that is not a complete code, it has 12 letters and numbers")
+    if role == "main":
+        code = pairing.new_code()
+        key = pairing.key_from(code)
+    else:
+        key = _ask("The code from the main laptop, 12 letters and numbers: ", pairing.key_from)
 
     files.save_key(key)
     settings.save(role=role)
     install.install(role)
     if role == "main":
-        print(f'Now run this app on the second laptop with "install second", and type this code:\n\n    {code}\n')
+        print(f"\nDone. Now do the same on the other laptop, and type this code there:\n\n    {code}\n")
     else:
-        print("Done. The screen appears when both laptops are on.")
+        print("\nDone. Now look at the main laptop, where KDE asks if the app may create a screen.")
+
+
+def _ask(question, understand):
+    """Asks until the answer makes sense, and returns what it means."""
+    while not (meaning := understand(input(question).strip())):
+        pass
+    return meaning

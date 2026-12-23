@@ -24,43 +24,39 @@ It appears by itself when both laptops are on.
 
 ## Install
 
-You need KDE Plasma 6.3 or newer with Wayland on both laptops, and both in the same network. AMD chips and ARM laptops are
-experimental.
+You need two laptops in the same network, both with KDE Plasma 6.3 or newer and Wayland. Arch, CachyOS, Manjaro, Debian 13,
+Kubuntu 26.04, Fedora 43 and openSUSE Tumbleweed have that. AMD chips and ARM laptops are experimental.
 
-**1. Install the packages** on both laptops. Many systems already have most of them.
+**1. On the laptop you work on,** paste this into a terminal:
 
-| System | Command |
-|---|---|
-| Arch, CachyOS, Manjaro | `sudo pacman -S --needed python-gobject gst-plugin-pipewire gst-plugin-va gst-plugins-bad avahi` |
-| Debian 13, Kubuntu 26.04 | `sudo apt install python3-gi gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav` |
-| Fedora 43, 44 | `sudo dnf install python3-gobject pipewire-gstreamer gstreamer1-plugins-bad-free gstreamer1-plugin-openh264 openh264` |
-| openSUSE | `sudo zypper install python313-gobject typelib-1_0-Gst-1_0 typelib-1_0-GstApp-1_0 gstreamer-plugin-pipewire gstreamer-plugins-bad` |
+```bash
+curl -fsSL https://raw.githubusercontent.com/husseinalshargi/laptop-second-screen/main/install.sh | sh
+```
 
-**2. Download the app** from [Releases](https://github.com/husseinalshargi/laptop-second-screen/releases) on both
-laptops, put it where it can stay, and make it executable:
+It installs what is missing and asks which laptop this is. Type `1`, and it shows a code. If the terminal does not know
+`curl`, run `sudo apt install curl` first.
+
+**2. On the other laptop,** paste the same line. Type `2`, and then the code.
+
+**3. Back on the first laptop,** KDE asks if the app may create a screen. Keep the tick, so it does not ask again, and
+click **Share**.
+
+That is all. From now on, the screen appears by itself when both laptops are on.
+
+To update the app, paste the line again on both laptops.
+
+<details>
+<summary>Install without the script</summary>
+
+Download the app from [Releases](https://github.com/husseinalshargi/laptop-second-screen/releases) on both laptops and put
+it where it can stay. Then run this on both. It asks the same questions.
 
 ```bash
 chmod +x Laptop-Second-Screen-x86_64.AppImage
+./Laptop-Second-Screen-x86_64.AppImage install
 ```
 
-**3. On the laptop you work on:**
-
-```bash
-./Laptop-Second-Screen-x86_64.AppImage install main
-```
-
-It shows a code with 12 letters.
-
-**4. On the laptop that becomes the screen:**
-
-```bash
-./Laptop-Second-Screen-x86_64.AppImage install second
-```
-
-Type the code. A moment later, KDE on the main laptop asks if the app may create a screen. Keep the tick that lets it do
-this without asking next time, and click **Share**.
-
-That is all. From now on it works by itself.
+</details>
 
 ## Use it
 
@@ -96,17 +92,21 @@ change.
 **The laptops do not find each other**
 
 - Check that both are in the same network. Guest networks often keep devices apart.
+- Maybe the code has a typing mistake. Type it again on the second laptop:
+  ```bash
+  ~/Applications/Laptop-Second-Screen-x86_64.AppImage install second
+  ```
 - The second laptop's firewall has to let TCP port 1715 in. It is part of KDE Connect's range, so many systems have it
   open already. On openSUSE, run this on both laptops:
   ```bash
   sudo firewall-cmd --permanent --add-service=kdeconnect --add-service=mdns && sudo firewall-cmd --reload
   ```
-- On a plain Arch system, start the service that finds devices: `sudo systemctl enable --now avahi-daemon`
 
 **The processor is busy**
 
-- Fedora leaves out the parts that let the graphics chip make this video. [RPM Fusion](https://rpmfusion.org) has them:
-  `intel-media-driver` for Intel, `mesa-va-drivers-freeworld` for AMD.
+- On Arch and openSUSE, an Intel chip needs the package `intel-media-driver`.
+- Fedora leaves out the parts for this kind of video. [RPM Fusion](https://rpmfusion.org) has them: `intel-media-driver`
+  for Intel, `mesa-va-drivers-freeworld` for AMD.
 
 **The picture is not sharp**
 
@@ -123,8 +123,15 @@ change.
 
 ## Move or remove it
 
-After you moved the AppImage to another folder, run it once with the word `install`. To take it out of a laptop again, run
-it with `remove`. That also deletes its settings and brings back what it changed in KDE.
+The app is in the folder `Applications` in your home. After you moved it to another folder, run it once with the word
+`install`.
+
+To take it out of a laptop, run it with the word `remove` and then delete it. This also deletes its settings and brings
+back what it changed in KDE:
+
+```bash
+~/Applications/Laptop-Second-Screen-x86_64.AppImage remove
+```
 
 ## Build it yourself
 

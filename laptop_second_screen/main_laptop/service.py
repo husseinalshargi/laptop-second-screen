@@ -23,7 +23,7 @@ def run(key, settings):
     """Keeps the second screen working until the service is stopped."""
     pipeline.prepare()
     if not pipeline.Gst.ElementFactory.find("pipewiresrc"):
-        raise SetupProblem("the PipeWire package for GStreamer is missing, see the README for the packages")
+        raise SetupProblem("GStreamer's plugin for PipeWire is missing, run this app with the word install")
 
     # Two copies would create two extra screens. The system frees this lock when the app ends.
     with open(f"{STATE}/lock", "w", encoding="ascii") as lock:

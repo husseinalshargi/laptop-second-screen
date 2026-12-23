@@ -66,7 +66,7 @@ def _pick_encoder(link, kinds, broken):
     if broken:
         broken.clear()
         raise RuntimeError("No video encoder works at the moment.")
-    raise SetupProblem(f"no encoder on this laptop can make {' or '.join(kinds)}, see the README for the packages")
+    raise SetupProblem(f"no encoder on this laptop can make {' or '.join(kinds)}, see Problems in the README")
 
 
 def _send_pictures(link, screen, recorder, maker, encoder, size):

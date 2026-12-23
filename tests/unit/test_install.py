@@ -4,9 +4,11 @@ import tempfile
 import unittest
 from unittest import mock
 
+from gi.repository import GLib
+
 from laptop_second_screen import APP_ID, app, files, settings
 from laptop_second_screen.kde import changes
-from laptop_second_screen.setup import install
+from laptop_second_screen.setup import install, packages
 
 
 class InstallTest(unittest.TestCase):
@@ -20,6 +22,9 @@ class InstallTest(unittest.TestCase):
                       mock.patch.object(install, "FILES", {name: f"{self.folder}/{name}" for name in install.FILES}),
                       mock.patch.object(install, "_run", lambda *command: self.ran.append(command)),
                       mock.patch.object(install, "_own_path", lambda: "/home/someone/My Apps/app.AppImage"),
+                      mock.patch.object(install, "kde_version", lambda: (6, 8)),
+                      mock.patch.multiple(packages, prepare=lambda: None, check=lambda: None),
+                      mock.patch.dict(os.environ, XDG_SESSION_TYPE="wayland"),
                       mock.patch.multiple(changes, _read=self.read_kde, _write=self.write_kde,
                                           kde_version=lambda: (6, 8), _reload_kwin=lambda command: None,
                                           _desktop_ids=lambda: ["one"], _create_desktop=lambda: None)):
@@ -75,28 +80,62 @@ class InstallTest(unittest.TestCase):
         app._do(["remove"])
         self.assertEqual(os.listdir(self.folder), [])
 
-    def test_pairing_gives_both_laptops_the_same_key(self):
-        keys, shown = [], []
-        with mock.patch("builtins.print", shown.append), \
-             mock.patch("builtins.input", lambda question: shown[0].split()[-1]):
-            for role in ("main", "second"):
-                app._do(["install", role])
-                self.assertEqual(settings.load()["role"], role)
-                keys.append(files.load_key())
-        self.assertEqual(keys[0], keys[1])
-        self.assertEqual(len(keys[0]), 32)
+    def set_up(self, words, *answers):
+        """Runs the setup like in a terminal, and returns everything that it shows."""
+        shown = []
+        with mock.patch("builtins.print", shown.append), mock.patch("builtins.input", mock.Mock(side_effect=answers)):
+            app._do(words)
+        return "\n".join(shown)
 
-    def test_a_wrong_code_changes_nothing(self):
-        with mock.patch("builtins.input", lambda question: "K7QM-2XRD"):
-            self.assertRaisesRegex(settings.SetupProblem, "12 letters", app._do, ["install", "second"])
+    def test_a_new_laptop_is_asked_which_one_it_is(self):
+        code = self.set_up(["install"], "", "3", "main", "1").split()[-1]
+        self.assertEqual(settings.load()["role"], "main")
+        key = files.load_key()
+
+        # The same on the other laptop. A code that is not complete is asked for again.
+        app._do(["remove"])
+        self.set_up(["install"], "2", "", "K7QM-2XRD", code.lower().replace("-", " "))
+        self.assertEqual(settings.load()["role"], "second")
+        self.assertEqual(files.load_key(), key)
+        self.assertEqual(len(key), 32)
+
+    def test_a_paired_laptop_stays_paired(self):
+        for role in ("main", "second"):
+            with self.subTest(role):
+                self.set_up(["install", role], "K7QM-2XRD-9HTB")
+                key = files.load_key()
+                self.set_up(["install"])
+                self.assertEqual((settings.load()["role"], files.load_key()), (role, key))
+
+    def test_a_laptop_that_lost_its_key_is_paired_again(self):
+        settings.save(role="second")
+        self.set_up(["install"], "2", "K7QM-2XRD-9HTB")
+        self.assertTrue(files.load_key())
+
+    def test_stopping_at_a_question_changes_nothing(self):
+        self.assertRaises(KeyboardInterrupt, self.set_up, ["install"], "2", KeyboardInterrupt)
         self.assertEqual(os.listdir(self.folder), [])
 
-    def test_problems_are_refused_before_anything_changes(self):
-        self.assertRaisesRegex(settings.SetupProblem, "install main", install.install, "")
+    def test_other_desktops_are_refused_before_anything_changes(self):
+        nobody = mock.Mock(side_effect=GLib.Error("nobody answers"))
+        for session, version in (("x11", lambda: (6, 8)), ("wayland", lambda: (6, 2)), ("wayland", nobody)):
+            with self.subTest(session), mock.patch.dict(os.environ, XDG_SESSION_TYPE=session), \
+                 mock.patch.object(install, "kde_version", version):
+                self.assertRaisesRegex(settings.SetupProblem, "KDE Plasma", self.set_up, ["install"])
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_a_path_with_special_characters_is_refused(self):
         for path in ('/home/a"b/app', "/home/$HOME/app", "/home/100%/app"):
             with self.subTest(path), mock.patch.object(install, "_own_path", lambda path=path: path):
                 self.assertRaisesRegex(settings.SetupProblem, "special characters", install.install, "main")
         self.assertEqual(os.listdir(self.folder), [])
+
+
+class RunTest(unittest.TestCase):
+    def test_a_failed_command_is_explained(self):
+        self.assertRaisesRegex(settings.SetupProblem, "ls /no/such/file did not work: .*such", install._run, "ls",
+                               "/no/such/file")
+        install._run("true")
 
 
 class ToggleTest(unittest.TestCase):

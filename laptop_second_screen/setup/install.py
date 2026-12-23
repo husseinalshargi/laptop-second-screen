@@ -3,9 +3,12 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import suppress
+
+from gi.repository import GLib
 
 from .. import APP_ID
-from ..dbus import notify
+from ..dbus import kde_version, notify
 from ..files import CONFIG, STATE, recall, remember, write_private
 from ..kde import changes
 from ..settings import SetupProblem
@@ -25,11 +28,17 @@ FILES = {
 }
 
 
+def check_kde():
+    """Raises SetupProblem when this desktop cannot have an extra screen."""
+    # In another desktop, nobody answers the question for KDE's version
+    with suppress(GLib.Error):
+        if os.environ.get("XDG_SESSION_TYPE") == "wayland" and kde_version() >= (6, 3):
+            return
+    raise SetupProblem("The app needs KDE Plasma 6.3 or newer with Wayland.")
+
+
 def install(role):
     """Sets this laptop up as "main" or "second" and starts the service. It is fine to run this again."""
-    if not role:
-        raise SetupProblem('this laptop is not set up yet, use "install main" or "install second"')
-
     # These characters mean something special in the service file
     app = _own_path()
     if set(app) & set('"\\$%`\n'):
@@ -90,4 +99,7 @@ def _own_path():
 
 
 def _run(*command):
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    """Runs a command. What it says is only shown when it fails."""
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SetupProblem(f"{' '.join(command)} did not work: {result.stderr.strip()}")
