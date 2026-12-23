@@ -35,7 +35,7 @@ def run(key):
         # Which kinds of video can this laptop show?
         able = able or decoders.find_working()
         if not able:
-            raise SetupProblem("this laptop cannot show H.264 or H.265 video, see the README for the packages")
+            raise SetupProblem("this laptop cannot show H.264 or H.265 video, see Problems in the README")
         if link := door.next_guest(1):
             _show_until_it_ends(link, bus, able)
 

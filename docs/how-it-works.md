@@ -30,7 +30,7 @@ When the heartbeats stop for 5 seconds, the other laptop is gone. The main lapto
 | `network/` | the encrypted connection, the pairing code, and how the laptops find each other |
 | `video/` | the encoders and decoders, and the fix for pink blocks |
 | `kde/` | everything that talks to KDE: screens, D-Bus and the settings that the app changes |
-| `setup/` | putting the app into a laptop and taking it out again |
+| `setup/` | installing missing packages, putting the app into a laptop and taking it out again |
 
 `app.py` is the command line, `settings.py` has all settings, and `files.py` keeps the key and small facts.
 
