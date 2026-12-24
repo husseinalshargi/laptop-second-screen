@@ -1,5 +1,28 @@
 # Changes
 
+## 1.0.2
+
+This one is the result of a long search for bugs.
+
+- On Kubuntu 26.04, a part of KDE could hang, and then no app could share a screen until the next sign-in. The app does not
+  use that part anymore.
+- When you stop sharing in KDE's own menu, the second screen really stays off.
+- After a crash of PipeWire, which brings the pictures, the second screen comes back by itself, and it is not late.
+- A new monitor or another scale no longer leaves a hole between the screens. Two laptops that are never on together keep
+  their sides. After this update, every extra screen goes to its side once more. If you had put it somewhere else in KDE's
+  settings, do that again.
+- A second laptop that has gone dark turns its screen on when the picture comes. With a monitor beside it, the picture is on
+  its main screen, except on Debian 13.
+- Debian and Kubuntu get all packages that are missing, also on a fresh system. Fedora Kinoite gets a command that works
+  there.
+- A laptop that you pair again takes its old place.
+- After you change the network, the laptops find each other sooner. Before, that could take more than a minute. The app also
+  works in more networks, for example in homes that only use IPv6 and in some universities.
+- Opening the window is calm, and everything on the desk moves together. Before, the laptops flew in from the left.
+- In the popup of KDE's bar, a longer message no longer hides the switch of its laptop, also with a big font.
+- The window says what is wrong when another user of the laptop already has the app, when a click did not work, and when a
+  system is too old for the app.
+
 ## 1.0.1
 
 - Changing between Share and Receive moves to the side, like between two pages. Before, the code field lay on top of the
