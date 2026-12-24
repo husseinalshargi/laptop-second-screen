@@ -1,6 +1,7 @@
 """How the laptops find each other. The second laptop announces itself on the network, and the main laptop looks."""
 import hashlib
 import ipaddress
+import os
 import socket
 import ssl
 from contextlib import suppress
@@ -24,6 +25,9 @@ AVAHI = "org.freedesktop.Avahi"
 # For Avahi: use every network card, with IPv4 and IPv6
 ANY = -1
 
+# Some universities and providers use these inside. Like private addresses, they never exist on the internet.
+SHARED = ipaddress.ip_network("100.64.0.0/10")
+
 
 def listen():
     """Second laptop: opens the port that the main laptop connects to."""
@@ -32,10 +36,15 @@ def listen():
     return socket.create_server(("", PORT))
 
 
-def is_nearby(address):
-    """True for an address in a home or office network, false for one on the internet."""
-    address = ipaddress.ip_address(address.removeprefix("::ffff:"))
-    return address.is_private or address.is_link_local
+def is_nearby(address, own):
+    """True for an address in our own network, false for one on the internet. `own` is the one of this laptop."""
+    address, own = (ipaddress.ip_address(text.removeprefix("::ffff:")) for text in (address, own))
+    if address.is_private or address.is_link_local or address in SHARED:
+        return True
+
+    # Almost every home with IPv6 has addresses inside that also exist on the internet, and some networks with IPv4 too.
+    # The ones of the same network begin alike.
+    return address in ipaddress.ip_network((own, 64 if own.version == 6 else 24), strict=False)
 
 
 def announce(old=None):
@@ -95,9 +104,13 @@ def connect(address, key):
 
 
 def _unique_name():
-    """The name of this laptop, with four letters behind it, because many laptops keep the name from the installer."""
+    """The name of this laptop, with four letters behind it.
+
+    Many laptops keep the name from the installer. And two users of the same laptop are two different second laptops.
+    """
     with open("/etc/machine-id", "rb") as file:
-        letters = hashlib.sha256(b"laptop-second-screen" + file.read()).hexdigest()[:4]
+        facts = file.read() + str(os.getuid()).encode()
+    letters = hashlib.sha256(b"laptop-second-screen" + facts).hexdigest()[:4]
     return f"{socket.gethostname()[:50]} {letters}"
 
 

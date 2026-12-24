@@ -5,7 +5,7 @@ from gi.repository import GLib
 
 from .. import APP_ID, STOP, log
 from ..dbus import session_bus
-from ..network.finder import announce
+from ..network.finder import PORT, announce
 from ..settings import SetupProblem
 from ..status import BREAK, FOUND, WAITING, tell
 from ..video import decoders, pipeline
@@ -25,7 +25,13 @@ def run(laptop):
     # KEEP this. The window gets this name, and the window rule in kde/changes.py looks for it.
     GLib.set_prgname(APP_ID)
 
-    door, picture, able = Door(laptop), Picture(bus), {}
+    try:
+        door = Door(laptop)
+    except OSError:
+        # KEEP this kind of error. Then systemd tries it again, and it works as soon as the port is free.
+        raise RuntimeError(f"Port {PORT} is in use. Maybe another user is still signed in "
+                           "and has this app too.") from None
+    picture, able = Picture(bus), {}
     announcement, next_time = None, 0
     log("waiting for the main laptop")
     tell(WAITING)

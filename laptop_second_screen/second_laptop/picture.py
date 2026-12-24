@@ -7,6 +7,7 @@ from gi.repository import GLib
 
 from .. import APP_NAME, log
 from ..dbus import call
+from ..kde import screens
 from ..network.link import PATIENCE
 from ..status import WAITING, tell
 from ..video.pipeline import problem_with, stop
@@ -56,7 +57,9 @@ class Picture:
 
 
 def _stay_awake(bus):
-    """Keeps this screen on. Returns a ticket that ends it, or None."""
+    """Turns this screen on, and keeps it on. Returns a ticket that ends it, or None."""
+    # Without a picture for some minutes, KDE has turned it off
+    screens.turn_on()
     reason = GLib.Variant("(ss)", (APP_NAME, "In use as a second screen"))
     try:
         return call(bus, *AWAKE, "Inhibit", reason)[0]

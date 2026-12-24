@@ -83,7 +83,7 @@ class DoorTest(unittest.TestCase):
             self.assertIsInstance(second.next_guest(2), Link)
 
     def test_nobody_from_the_internet(self):
-        with mock.patch.object(door, "is_nearby", lambda address: False):
+        with mock.patch.object(door, "is_nearby", lambda address, own: False):
             second = door.Door(main_laptop())
             self.assertRaises(OSError, self.visit, KEY)
             self.assertIsNone(second.next_guest(0.3))
