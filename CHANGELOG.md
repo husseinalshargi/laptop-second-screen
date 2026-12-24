@@ -4,7 +4,7 @@
 
 - Changing between Share and Receive moves to the side, like between two pages. Before, the code field lay on top of the
   laptops for a moment.
-- After you go back to Share, the hidden code field no longer gets what you type.
+- The field for the code can no longer get any keys while it is hidden.
 
 ## 1.0.0
 
