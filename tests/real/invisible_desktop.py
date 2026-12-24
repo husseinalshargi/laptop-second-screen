@@ -1,4 +1,5 @@
 """Starts an invisible KDE desktop with throwaway settings, so a check can use the real KDE without touching yours."""
+import glob
 import json
 import os
 import re
@@ -34,6 +35,11 @@ def run_inside(script):
         with open(f"{folder}/bus.conf", "w", encoding="ascii") as bus:
             bus.write(BUS)
 
+        # On most laptops KDE draws with the chip in the processor, and the app needs its pictures there
+        for chip in glob.glob("/sys/class/drm/renderD*"):
+            if os.path.basename(os.path.realpath(f"{chip}/device/driver")) in ("i915", "xe", "amdgpu"):
+                env["KWIN_RENDER_NODES"] = f"/dev/dri/{os.path.basename(chip)}"
+
         # KWin writes what our small scripts print into its log
         env |= {"QT_LOGGING_RULES": "kwin_scripting.debug=true", "QT_FORCE_STDERR_LOGGING": "1"}
         with open(f"{folder}/kwin.log", "w", encoding="utf-8") as log:
@@ -41,7 +47,7 @@ def run_inside(script):
                             "--width", "1920", "--height", "1080", "--no-lockscreen", "--no-global-shortcuts",
                             "--exit-with-session",
                             f"{sys.executable} -B {os.path.abspath(script)} {folder}"],
-                           env=env, stderr=log, timeout=120, check=False)
+                           env=env, stderr=log, timeout=300, check=False)
         if os.path.exists(f"{folder}/passed"):
             return True
         with open(f"{folder}/kwin.log", encoding="utf-8") as log:

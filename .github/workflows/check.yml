@@ -1,14 +1,28 @@
 # Installs the packages for real on every system from the README, and tests the app there.
+#
+# It runs for every pull request that is ready, and nothing gets into main before all systems are green.
+# Every Monday it also tries main, because Arch and openSUSE Tumbleweed always have the newest KDE.
 name: Check
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+# Only the newest version of a pull request matters
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check:
     name: ${{ matrix.system }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     container: ${{ matrix.system }}
     strategy:
@@ -17,14 +31,14 @@ jobs:
       matrix:
         # These small images lack what every desktop has, so prepare them first
         include:
-          - {system: "archlinux:latest", prepare: "pacman -Syu --noconfirm python"}
-          - {system: "debian:13", prepare: "apt-get update && apt-get install -y python3"}
-          - {system: "ubuntu:26.04", prepare: "apt-get update && apt-get install -y python3"}
-          - {system: "fedora:43", prepare: "dnf install -y python3"}
-          - {system: "fedora:44", prepare: "dnf install -y python3"}
-          - {system: "opensuse/tumbleweed", prepare: "zypper --non-interactive install python3 tar gzip"}
+          - {system: "archlinux:latest", install: "pacman -Syu --noconfirm", desktop: "plasma-desktop dbus"}
+          - {system: "debian:13", install: "apt-get install -y", first: "apt-get update", desktop: "plasma-desktop dbus-daemon"}
+          - {system: "ubuntu:26.04", install: "apt-get install -y", first: "apt-get update", desktop: "plasma-desktop dbus-daemon"}
+          - {system: "fedora:43", install: "dnf install -y", desktop: "plasma-desktop dbus-daemon"}
+          - {system: "fedora:44", install: "dnf install -y", desktop: "plasma-desktop dbus-daemon"}
+          - {system: "opensuse/tumbleweed", install: "zypper --non-interactive install", desktop: "plasma6-desktop dbus-1-daemon"}
     steps:
-      - run: ${{ matrix.prepare }}
+      - run: ${{ matrix.first || 'true' }} && ${{ matrix.install }} python3 tar gzip
       - uses: actions/checkout@v5
       - name: Install the packages
         run: python3 tests/real/packages_check.py
@@ -36,3 +50,19 @@ jobs:
         run: |
           python3 tests/real/hardware_check.py processor | tee shown
           grep -q ' ok' shown
+
+      # The window belongs to KDE's desktop, so it has to work with the version of KDE that this system has
+      - name: Open the window
+        run: |
+          ${{ matrix.install }} ${{ matrix.desktop }} > /dev/null
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          python3 tests/real/looks_check.py
+
+  # The one check that main asks for, so the list of systems can change without anybody changing the rules of main
+  all-systems:
+    name: All systems
+    needs: check
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.check.result }}" = success

@@ -23,13 +23,16 @@ from invisible_desktop import FOLDER, look, passed, run_inside, tell_kwin
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, f"{HERE}/../..")
 
-from laptop_second_screen import APP_ID, STOP, files  # noqa: E402
+from laptop_second_screen import APP_ID, STOP  # noqa: E402
+from laptop_second_screen.laptops import Laptop  # noqa: E402
 from laptop_second_screen.network import finder  # noqa: E402
-from laptop_second_screen.second_laptop import service, showing  # noqa: E402
-from laptop_second_screen.setup import install  # noqa: E402
+from laptop_second_screen.second_laptop import picture as picture_window  # noqa: E402
+from laptop_second_screen.second_laptop import service  # noqa: E402
+from laptop_second_screen.setup import install, services  # noqa: E402
 
 # Every picture from the encoder begins with these bytes
 PICTURE_START = b"\0\0\0\1\x46"
+MAIN_LAPTOP = Laptop(1)
 FAILED = []
 
 
@@ -47,13 +50,14 @@ def run_checks():
     with socket.create_server(("", 0)) as free:
         finder.PORT = free.getsockname()[1]
     service.announce = lambda old: None
-    showing._stay_awake = lambda bus: None
-    files.write_private(f"{files.CONFIG}/secret", secrets.token_hex(32))
-    install.install("second")
+    picture_window._stay_awake = lambda bus: None
+    MAIN_LAPTOP.save_key(secrets.token_bytes(32))
+    MAIN_LAPTOP.save(role="second")
+    services.add(MAIN_LAPTOP)
 
     os.environ["WAYLAND_DEBUG"] = "client"
     threading.Timer(1, act_as_main_laptop).start()
-    service.run(files.load_key())
+    service.run(MAIN_LAPTOP)
     del os.environ["WAYLAND_DEBUG"]
 
     check_removing()
@@ -65,6 +69,7 @@ def act_as_main_laptop():
     """Runs in its own thread, while the real second laptop code runs in the main one."""
     try:
         check_after_signing_in()
+        check_a_break()
         check_while_working()
         check_deleted_desktop()
         check_signing_out()
@@ -103,6 +108,23 @@ def check_after_signing_in():
     # Layer 5 is where KDE puts full screen windows, above its panel
     check("the picture covers the panel", window.get("layer") == 5)
     link.close()
+
+
+def check_a_break():
+    """The Wi-Fi breaks for some seconds. The last picture has to stay, and then the new ones have to replace it."""
+    time.sleep(3)
+    check("the picture stays while the Wi-Fi is broken", pictures_on_screen() == 1, pictures_on_screen())
+    before = drawn()
+    link, _hello = connect()
+    link.send(stored_pictures()[0], 1)
+    seen = [pictures_on_screen() for _ in range(12)]
+    check("the desktop behind it never shows up", min(seen) > 0, seen)
+    check("only the new picture is left", seen[-1] == 1 and drawn() > before, seen)
+
+    # A main laptop that was turned off does not come back in a moment, so nobody has to look at an old picture
+    link.leave()
+    time.sleep(1)
+    check("a goodbye takes the picture away at once", pictures_on_screen() == 0, pictures_on_screen())
 
 
 def check_while_working():
@@ -156,6 +178,15 @@ def check_signing_out():
     check("KDE can sign out while the picture is there", answer.stdout == "b true\n", answer.stderr.strip())
     link.close()
 
+    # The same while the last picture waits for the main laptop
+    link, _hello = connect()
+    link.send(stored_pictures()[0], 1)
+    time.sleep(1)
+    link.close()
+    time.sleep(1)
+    answer = subprocess.run(close_all, capture_output=True, text=True, check=False)
+    check("KDE can also sign out after a break", answer.stdout == "b true\n", answer.stderr.strip())
+
 
 def check_memory_comes_back():
     """Every connection needs about 120 MB of graphics memory. After the connection, all of it has to be free again."""
@@ -171,20 +202,27 @@ def check_memory_comes_back():
             time.sleep(0.03)
         time.sleep(0.4)
         link.close()
-        time.sleep(1)
+    time.sleep(1)
+    during = graphics_memory()
+    link, _hello = connect()
+    link.leave()
+    time.sleep(2)
     after = graphics_memory()
+    check("a break only keeps the last picture", during < before + 150, f"{during} MB")
     check("graphics memory is free again after 5 connections", after < before + 30, f"{before} MB, then {after} MB")
 
 
 def graphics_memory():
     """How much this program uses, in MB. Each open graphics connection has its own number."""
-    clients = {}
+    # Linux writes no unit behind plain bytes
+    clients, units = {}, {"": 1, "KiB": 2 ** 10, "MiB": 2 ** 20}
     for path in glob.glob("/proc/self/fdinfo/*"):
         with contextlib.suppress(OSError), open(path, encoding="ascii") as file:
             facts = dict(line.split(":", 1) for line in file if ":" in line)
             if "drm-resident-system0" in facts:
-                clients[facts["drm-client-id"]] = int(facts["drm-resident-system0"].split()[0])
-    return sum(clients.values()) // 1024
+                number, _, unit = facts["drm-resident-system0"].strip().partition(" ")
+                clients[facts["drm-client-id"]] = int(number) * units[unit]
+    return sum(clients.values()) // 2 ** 20
 
 
 def check_removing():
@@ -200,10 +238,10 @@ def connect():
     """Does what the main laptop does before it sends pictures."""
     link, end = None, time.monotonic() + 15
     while not link and time.monotonic() < end:
-        link = finder.connect("127.0.0.1", files.load_key())
+        link = finder.connect("127.0.0.1", MAIN_LAPTOP.key())
         time.sleep(0.2)
     hello = link.next_message(5)
-    link.send({"kind": "h265-444"})
+    link.send({"kind": "h265-444", "name": "study"})
     link.next_message(5)
     return link, hello
 
@@ -212,6 +250,11 @@ def stored_pictures():
     """Pictures of a moving ball from the real encoder, stored because not every chip can make them."""
     with open(f"{HERE}/pictures.h265", "rb") as file:
         return [PICTURE_START + rest for rest in file.read().split(PICTURE_START)[1:]]
+
+
+def pictures_on_screen():
+    """How many windows with a picture there are."""
+    return sum(window["name"] == APP_ID for window in look(APP_ID)[0]["windows"])
 
 
 def drawn():
