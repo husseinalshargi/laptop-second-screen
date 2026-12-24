@@ -15,6 +15,13 @@ class PipelineTest(unittest.TestCase):
     def test_a_video_that_cannot_start_is_an_error(self):
         self.assertRaises(RuntimeError, pipeline.start, ["filesrc location=/does/not/exist", "fakesink"])
 
+    def test_nobody_can_turn_back_the_clock(self):
+        """PipeWire has its own one, and it starts again with zero when its session manager restarts."""
+        video = pipeline.start(["fakesrc is-live=true", "fakesink"])
+        self.addCleanup(pipeline.stop, video)
+        self.assertEqual(video.get_pipeline_clock(), Gst.SystemClock.obtain())
+        self.assertTrue(video.flags & Gst.PipelineFlags.FIXED_CLOCK, "no part of the video may bring its own clock")
+
     def test_works_tells_the_truth(self):
         entrance = 'appsrc name=in format=time caps="video/x-raw,format=BGRx,width=2,height=2,framerate=1/1"'
         self.assertTrue(pipeline.works([entrance, "appsink name=out"], bytes(16)))

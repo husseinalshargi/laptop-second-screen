@@ -9,7 +9,7 @@ from ..dbus import wait_for
 from ..kde.screens import possible_size
 from ..network.link import PICTURE, PROTOCOL, SILENCE
 from ..settings import SetupProblem
-from ..status import ASKING, ON, tell
+from ..status import ON, tell
 from ..video import encoders
 from ..video.pipeline import FULL_COLOUR, H264, H265, Gst, has_picture, problem_with, start, stop
 from .extra_screen import PermissionDenied
@@ -37,9 +37,6 @@ def share(laptop, link, screen, broken):
     kinds = [kind for kind in (FULL_COLOUR, H265, H264) if isinstance(able, list) and kind in able]
     encoder = _pick_encoder(laptop, link, kinds, broken)
 
-    # KDE asks for permission here the first time
-    if not laptop.recall("permission"):
-        tell(ASKING)
     screen.open(size, link)
     recorder = maker = None
     try:
@@ -58,8 +55,12 @@ def share(laptop, link, screen, broken):
             if screen.has_ended():
                 raise PermissionDenied from None
 
-            # It never worked with this encoder, so use the next one on the list from now on
-            broken.add(encoder.name)
+            # It never worked with this encoder, so use the next one on the list from now on. The one from last time
+            # gets a second chance, because then it was maybe something else, like a crash of KDE.
+            if encoder.name == laptop.recall("encoder"):
+                laptop.remember("encoder", "")
+            else:
+                broken.add(encoder.name)
         raise
     finally:
         if link.pictures:
@@ -75,7 +76,12 @@ def _start_recording(link, screen, encoder, size):
     """
     for _ in range(3):
         link.beat()
-        recorder = start(encoders.capture(encoder, size, screen.connect(), screen.node))
+
+        # KEEP this right before the start. PipeWire uses the numbers of its parts again, so the number of a screen that
+        # is gone can already be something else.
+        if _ended_by_user(screen):
+            raise PermissionDenied
+        recorder = start(encoders.capture(encoder, size, screen.node))
         end = time.monotonic() + 2
         while time.monotonic() < end and not STOP.is_set():
             if has_picture(recorder, "out"):
@@ -131,22 +137,17 @@ def _send_pictures(link, screen, recorder, maker, encoder, size):
     return STOPPED
 
 
-def _ended_by_user(screen, recorder, maker):
+def _ended_by_user(screen, *pipelines):
     """True when the user stopped sharing in KDE. Raises RuntimeError when something broke."""
     if screen.has_crashed():
-        raise RuntimeError("a part of KDE has crashed")
-    ended, problem = screen.has_ended(), problem_with(recorder, maker)
-    if not ended and not problem:
+        raise RuntimeError("a part of KDE or PipeWire has crashed")
+    if screen.has_ended():
+        return True
+    problem = problem_with(*pipelines)
+    if not problem:
         return False
 
-    # When the user stops sharing, KDE says so and the pictures break off too, but not at the same moment.
-    # When only one of them happens, something broke. So wait up to a second for the other one.
-    def both():
-        nonlocal ended, problem
-        ended = ended or screen.has_ended()
-        problem = problem or problem_with(recorder, maker)
-        return ended and problem
-
-    if wait_for(both, 1) and not screen.has_crashed():
+    # When the user stops sharing, the pictures may break off a moment before KDE says so
+    if wait_for(screen.has_ended, 1):
         return True
-    raise RuntimeError(problem or "KDE ended the extra screen")
+    raise RuntimeError(problem)

@@ -36,6 +36,10 @@ def prepare():
 def start(description):
     """Builds a pipeline from a list of steps and starts it. Raises an error if that does not work."""
     pipeline = Gst.parse_launch(" ! ".join(description))
+
+    # KEEP this clock. PipeWire's own one goes back to zero when its session manager restarts, and then all pictures
+    # come as late as the screen has been on.
+    pipeline.use_clock(Gst.SystemClock.obtain())
     if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
         problem = problem_with(pipeline) or "the video did not start"
         stop(pipeline)
@@ -45,7 +49,8 @@ def start(description):
 
 def stop(*pipelines):
     """Stops pipelines."""
-    # A graphics driver that hangs would keep us here for ever. Then end the whole app, and systemd starts it again.
+    # A graphics driver that hangs would keep us here for ever, and PipeWire's part for half a minute when its screen is
+    # gone. Then end the whole app, and systemd starts it again.
     rescue = threading.Timer(5, _give_up)
     rescue.daemon = True
     rescue.start()
@@ -56,7 +61,7 @@ def stop(*pipelines):
 
 
 def _give_up():
-    log("the graphics driver hangs, so the app starts again")
+    log("the video hangs, so the app starts again")
     os._exit(1)
 
 
