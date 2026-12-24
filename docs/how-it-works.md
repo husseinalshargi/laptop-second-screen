@@ -1,5 +1,7 @@
 # How it works
 
+## One screen
+
 ```mermaid
 sequenceDiagram
     participant S as Second laptop
@@ -19,7 +21,40 @@ sequenceDiagram
     Note over M,S: both send a heartbeat every second
 ```
 
-When the heartbeats stop for 5 seconds, the other laptop is gone. The main laptop then removes the extra screen and starts looking again.
+When the heartbeats stop for 5 seconds, the connection is broken. Both laptops then wait 20 seconds for each other. The
+extra screen stays open, so no window moves, and the second laptop keeps the last picture. After that, both give up, and
+the main laptop goes on looking.
+
+A laptop that is turned off says goodbye. Then nobody waits for it.
+
+## The whole app
+
+```mermaid
+flowchart LR
+    W[The window and the icon<br>a part of Plasma] -- D-Bus --> A[The app's service<br>20 MB]
+    A -- starts, turns on and off --> L1[Service for laptop 1]
+    A -- starts, turns on and off --> L2[Service for laptop 2]
+    L1 -- encrypted --> K[kitchen]
+    L2 -- encrypted --> T[attic]
+    L1 -. what it is doing .-> S[systemd]
+    L2 -. what it is doing .-> S
+    S -. every change .-> A
+```
+
+Every paired laptop has its own number, and with it its own folder, service and ID. So one laptop can have a problem while
+the others go on. On a second laptop it looks the same, only that its one service shows a picture and makes none.
+
+Only the app's service starts with the desktop, and it starts the laptops that are on. So one switch in the settings is
+enough to keep all of it off until somebody opens the app or presses the keys. If a laptop is on or off is a fact that the
+app remembers. systemd only says what its service is doing.
+
+The app's service also puts the extra screens on their sides, because it is the only one that knows all of them.
+
+Pairing means that both laptops get the same key. The main laptop makes up a code, and both make the key from it. A new
+laptop has no name until both have met. If nobody types the code, the app forgets that laptop again.
+
+The same app is on both laptops. The main laptop is the one that shares, and the second laptop the one that receives. An
+app that does one of them turns the laptops of the other mode off.
 
 ## The folders
 
@@ -29,10 +64,12 @@ When the heartbeats stop for 5 seconds, the other laptop is gone. The main lapto
 | `second_laptop/` | the service that waits for the main laptop and shows the picture |
 | `network/` | the encrypted connection, the pairing code, and how the laptops find each other |
 | `video/` | the encoders and decoders, and the fix for pink blocks |
-| `kde/` | everything that talks to KDE: screens, D-Bus and the settings that the app changes |
-| `setup/` | installing missing packages, putting the app into a laptop and taking it out again |
+| `kde/` | the screens of KDE, and the settings that the app changes |
+| `window/` | the service that works for the window. The window itself is in `window/plasma/`. |
+| `setup/` | installing missing packages, putting the app into a laptop, and the services of the paired laptops |
 
-`app.py` is the command line, `settings.py` has all settings, and `files.py` keeps the key and small facts.
+`app.py` is the command line, `laptops.py` knows all paired laptops, `status.py` is how a service says what it is doing, and
+`settings.py` has everything that people can set.
 
 ## What must not change
 
@@ -40,7 +77,9 @@ Comments that start with `KEEP` mark these places in the code.
 
 | Keep | Or else |
 |---|---|
-| the app's ID | KDE asks for permission again and forgets where the screen was |
+| the app's ID | KDE asks for permission again and forgets where the screens were |
+| a different ID for each laptop | KDE mixes up the screens of two laptops |
+| the hidden menu entry of each laptop | KDE does not accept its ID and asks for permission every time |
 | one connection for everything, with heartbeats from the picture loop | the picture can freeze without anybody noticing |
 | the hidden rows for full colour video | pink blocks at the top that follow the mouse |
 | `is-live=true` on both ends of the video | the last letter you type shows up late |
@@ -49,10 +88,35 @@ Comments that start with `KEEP` mark these places in the code.
 | `closeable` in the window rule | the second laptop waits for minutes when its user signs out |
 | saving the permission after every start | KDE asks every time |
 | waiting for `has_room()` before every picture | the picture gets later and later on a slow network |
+| a new player for every connection on the second laptop | a decoder that is stuck stays stuck |
+| the goodbye, and that the other laptop closes first after it | the other laptop looks at an old picture for 20 seconds |
 | only the text of an error, not the error itself | about 90 MB of graphics memory stay behind after every connection |
 | `KillMode=process` in the service | an old mount stays behind after every stop |
 | the window rule list away from KDE 6.8 and newer | KDE deletes the user's own window rules |
+| only texts between the window and its service | the window does not work in KDE before 6.8 |
+| the version in the path of the window's files | after an update, the icon opens the old window until the next sign-in |
 | the numbers in `pairing.py` | the same code gives two different keys |
+
+## When a new KDE changes something
+
+This is what the app uses from KDE, and what still works when one of them breaks.
+
+| From KDE | For what | When it breaks |
+|---|---|---|
+| the ScreenCast portal | the extra screen | there is no extra screen, and the window says why |
+| `kscreen-doctor` | the side of the extra screen | it appears where KDE puts it |
+| window rules, virtual desktops and effects of KWin | the picture's own place on the second laptop | the picture is a normal full screen window |
+| `kwriteconfig6`, `kreadconfig6` | the settings of KDE that the app changes | the installation says so |
+| `kbuildsycoca6` | KDE sees the menu entry at once | the installation says so |
+| KWin's text about its version | the size of the extra screen before 6.8 | the app thinks that it is a new one |
+| the ScreenSaver service | the second laptop stays awake | it goes to sleep as usual |
+| `kpackagetool6`, `plasmawindowed` and the D-Bus module of Plasma | the window and the icon | the screens and the keys go on |
+| the shortcut in the menu entry | the keys | the switch in the window |
+
+When KDE crashes while a screen is on, the app makes a new one a few seconds later.
+
+The window depends on KDE the most, so nothing else needs it. Every Monday, GitHub installs the app with the newest KDE and
+opens the window there.
 
 ## What we tried and did not keep
 
@@ -62,17 +126,23 @@ Comments that start with `KEEP` mark these places in the code.
 | KRdp, KDE's own remote desktop | it never sends the mouse pointer for an extra screen |
 | `vah264lpenc`, Intel's H.264 encoder that saves power | it can crash the graphics chip |
 | a KWin script to place the window | it took the keyboard away from the window in use |
+| a window made with PySide | it is a very big package on some systems, and Plasma can show a window without it |
 
 ## Testing
 
 ```bash
 python3 -m unittest discover tests/unit    # fast, no KDE needed
 python3 tests/real/picture_check.py        # the second laptop's side in an invisible KDE desktop
+python3 tests/real/window_check.py         # the whole app, with two pretend laptops, in an invisible KDE desktop
+python3 tests/real/pair_check.py           # two invisible desktops find each other and pair, like two real laptops
+python3 tests/real/looks_check.py          # the window in every situation, without a screen
 python3 tests/real/hardware_check.py       # every encoder, and the best decoder for each kind of video
 ```
 
-GitHub runs the first line on every system from the README, after it has installed the packages there for real. It also
-makes and shows video there with the processor.
+GitHub runs the first line for every pull request that is ready, on every system from the README, after it has installed
+the packages there for real. It also makes and shows video there with the processor, and opens the window in that system's
+version of KDE. Nothing gets into `main` before all of them are green.
 
-Run the last two after a change to the video. They find pictures that are late, missing, damaged or in the wrong place.
+Run the two checks for the picture and the hardware after a change to the video. They find pictures that are late, missing,
+damaged or in the wrong place.
 `hardware_check.py` uses your real graphics chip, so save your work before you run it.

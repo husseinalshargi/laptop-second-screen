@@ -7,7 +7,7 @@
 **Turn a spare laptop into a wireless second monitor for KDE Plasma.**<br>
 It appears by itself when both laptops are on.
 
-[Install](#install) · [Use it](#use-it) · [Settings](#settings) · [Problems](#problems) · [How it works](docs/how-it-works.md)
+[Install](#install) · [Use it](#use-it) · [Problems](#problems) · [How it works](docs/how-it-works.md)
 
 <img src="docs/demo.svg" width="860" alt="A chat window is dragged from the main laptop to the second laptop">
 
@@ -17,90 +17,96 @@ It appears by itself when both laptops are on.
 
 - **A real extra screen.** Drag windows to it, and put it on the left or right, like any monitor.
 - **Nothing to do every day.** Turn the second laptop on and the screen is there. Turn it off and it is gone.
+- **Patient.** When the network stops for a few seconds, the screen and your windows stay where they are.
+- **More than one.** Add as many laptops as you have. Each one has its own switch.
 - **Sharp text.** It sends full colour and the exact size of the second laptop's screen.
 - **Private.** Everything stays inside your own network and is encrypted.
-- **Light.** The graphics chip does the work, and nothing is sent while nothing moves. It needs about 160 MB of memory on
-  each laptop.
+- **Light.** The graphics chip does the work, and nothing is sent while nothing moves. It needs about 180 MB of memory
+  while a screen is on, and about 70 MB while it waits.
 
 ## Install
 
 You need two laptops in the same network, both with KDE Plasma 6.3 or newer and Wayland. Arch, CachyOS, Manjaro, Debian 13,
 Kubuntu 26.04, Fedora 43 and openSUSE Tumbleweed have that. AMD chips and ARM laptops are experimental.
 
-**1. On the laptop you work on,** paste this into a terminal:
+**1. [Download the app](https://github.com/husseinalshargi/laptop-second-screen/releases/latest/download/Laptop-Second-Screen-x86_64.AppImage) on both
+laptops and open it.** KDE asks once if it may run. Then the app installs what is missing and shows its window.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/husseinalshargi/laptop-second-screen/main/install.sh | sh
-```
+**2. On the laptop you work on,** stay under **Share** and click **Add a laptop**. It shows a code.
 
-It installs what is missing and asks which laptop this is. Type `1`, and it shows a code. If the terminal does not know
-`curl`, run `sudo apt install curl` first.
+**3. On the other laptop,** choose **Receive** and type the code.
 
-**2. On the other laptop,** paste the same line. Type `2`, and then the code.
+**4. Back on the first laptop,** KDE asks if the app may create a screen. Keep the tick at the bottom, so it does not ask
+again, and click the virtual screen in the list.
 
-**3. Back on the first laptop,** KDE asks if the app may create a screen. Keep the tick, so it does not ask again, and
-click **Share**.
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/code-dark.png">
+  <img src="docs/code-light.png" width="560" alt="The window shows a code with twelve letters on a beam of light between two laptops">
+</picture>
+
+</div>
 
 That is all. From now on, the screen appears by itself when both laptops are on.
 
-To update the app, paste the line again on both laptops.
-
 <details>
-<summary>Install without the script</summary>
+<summary>Install it in a terminal</summary>
 
-Download the app from [Releases](https://github.com/husseinalshargi/laptop-second-screen/releases) on both laptops and put
-it where it can stay. Then run this on both. It asks the same questions.
+This line downloads the app, puts it into the folder `Applications` in your home and opens it. It is the same on both
+laptops, and it also brings an update.
 
 ```bash
-chmod +x Laptop-Second-Screen-x86_64.AppImage
-./Laptop-Second-Screen-x86_64.AppImage install
+curl -fsSL https://raw.githubusercontent.com/husseinalshargi/laptop-second-screen/main/install.sh | sh
 ```
 
 </details>
 
 ## Use it
 
-| Keys | What happens |
-|---|---|
-| <kbd>Meta</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | turns the second screen on or off, on either laptop |
+The app has an icon in KDE's bar, next to the clock. Click it to see your desk. An open laptop is on, a closed one is off,
+and a half open one is not there at the moment. You can close the window, and everything keeps running.
 
-You can change the keys in System Settings, under Keyboard and then Shortcuts.
+A laptop either shares or receives. When you change that, the laptops of the other mode go off, but they stay paired.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/window-dark.png">
+  <img src="docs/window-light.png" width="560" alt="The window with three laptops. One is on, and one is turned off.">
+</picture>
+
+</div>
+
+| | |
+|---|---|
+| Turn a laptop on or off | click its switch, or the laptop itself |
+| Turn all of them on or off | press <kbd>Meta</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> on either laptop |
+| Put a screen on the other side | click the three dots next to the switch |
+| Change the keys or the picture quality, or do not start it when you sign in | click the gear |
 
 On the second laptop, the picture has its own virtual desktop called "Second screen". Your own windows stay on the other
 one, so you can still use that laptop.
 
-## Settings
-
-They are on the main laptop, in `~/.config/laptop-second-screen/settings.json`. Turn the second screen off and on after a
-change.
-
-| Setting | What it does | Default |
-|---|---|---|
-| `side` | where the extra screen appears, `"left"` or `"right"` | `"right"` |
-| `max_mbit` | the most network speed the picture may use, in Mbit/s | `25` |
-
-```json
-{
-  "role": "main",
-  "side": "left",
-  "max_mbit": 40
-}
-```
+To update the app, download it again and open it on both laptops. They stay paired.
 
 ## Problems
 
 **The laptops do not find each other**
 
-- Check that both are in the same network. Guest networks often keep devices apart.
-- Maybe the code has a typing mistake. Type it again on the second laptop:
-  ```bash
-  ~/Applications/Laptop-Second-Screen-x86_64.AppImage install second
-  ```
-- The second laptop's firewall has to let TCP port 1715 in. It is part of KDE Connect's range, so many systems have it
-  open already. On openSUSE, run this on both laptops:
+- On openSUSE, the firewall keeps them apart. Run this on both laptops:
   ```bash
   sudo firewall-cmd --permanent --add-service=kdeconnect --add-service=mdns && sudo firewall-cmd --reload
   ```
+  Any other firewall has to let TCP port 1715 in on the second laptop.
+- Many routers can keep wireless devices apart. The setting is called AP isolation or client isolation, and guest networks
+  usually have it on.
+- A VPN can block the local network. Most of them have a switch for that, often called local network sharing.
+
+**The picture often stands still for a few seconds**
+
+The network stopped, and the app waits for it. A Wi-Fi extender between the laptops can be the reason. A cable to one of
+them helps. Or turn on the hotspot of the main laptop in KDE's network menu, and connect the second laptop to it.
 
 **The processor is busy**
 
@@ -113,21 +119,23 @@ change.
 - Before version 6.8, KDE makes every extra screen 1920x1080. A second laptop with another screen has to scale that.
 - A second laptop that cannot show H.265 gets normal video colours. Small coloured text is a bit softer then.
 
+**KDE asks for permission every time**
+
+The tick at the bottom of its question was off. Leave it on the next time.
+
 **Something else**
 
-- This shows what the app says:
-  ```bash
-  journalctl --user -e -u app-io.github.husseinalshargi.LaptopSecondScreen
-  ```
-- If that does not help, [open an issue](https://github.com/husseinalshargi/laptop-second-screen/issues).
+This shows what the app says. If it does not help you, put it into
+[an issue](https://github.com/husseinalshargi/laptop-second-screen/issues).
 
-## Move or remove it
+```bash
+journalctl --user -e -u 'app-io.github.husseinalshargi.LaptopSecondScreen*'
+```
 
-The app is in the folder `Applications` in your home. After you moved it to another folder, run it once with the word
-`install`.
+## Remove it
 
-To take it out of a laptop, run it with the word `remove` and then delete it. This also deletes its settings and brings
-back what it changed in KDE:
+This takes the app out of a laptop. It also deletes its settings and brings back what it changed in KDE. After that you can
+delete the file.
 
 ```bash
 ~/Applications/Laptop-Second-Screen-x86_64.AppImage remove
