@@ -1,11 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Laptop Second Screen
-Comment=Turn the second screen on or off
-Exec="@APP@" toggle
+Comment=Use another laptop as a wireless second monitor
+Exec="@APP@"
 Icon=@ID@
 Terminal=false
-StartupNotify=false
 Categories=Utility;
 Keywords=monitor;display;screen;laptop;extend;
+Actions=toggle;
+
+[Desktop Action toggle]
+Name=Turn all second screens on or off
+Exec="@APP@" toggle
 X-KDE-Shortcuts=Meta+Shift+P

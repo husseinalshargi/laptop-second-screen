@@ -5,7 +5,6 @@ The options here were found by testing. After a change, run tests/real/hardware_
 import re
 from collections import namedtuple
 
-from ..files import recall
 from .header import hidden_rows, hide_rows
 from .pipeline import FULL_COLOUR, H264, H265, Gst, works
 
@@ -57,7 +56,7 @@ ENCODERS = [
 ]
 
 
-def choose(kinds, broken, meanwhile):
+def choose(kinds, broken, last, meanwhile):
     """The first encoder that works here and makes a kind of video that the second laptop can show, or None."""
     for encoder in ENCODERS:
         meanwhile()
@@ -65,7 +64,7 @@ def choose(kinds, broken, meanwhile):
             continue
 
         # The one from last time needs no test. A test costs memory that the app does not give back.
-        if encoder.name == recall("encoder") or can_encode(encoder):
+        if encoder.name == last or can_encode(encoder):
             return encoder
     return None
 

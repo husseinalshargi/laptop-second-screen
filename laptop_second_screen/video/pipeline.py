@@ -75,6 +75,11 @@ def works(description, *pictures):
         stop(pipeline)
 
 
+def has_picture(pipeline, name):
+    """True when a picture has arrived at the last part of a pipeline. It stays there."""
+    return pipeline.get_by_name(name).get_property("stats").get_value("rendered") > 0
+
+
 def problem_with(*pipelines):
     """The first error in these pipelines, or None."""
     for pipeline in pipelines:

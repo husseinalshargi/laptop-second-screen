@@ -1,4 +1,5 @@
 """How the laptops find each other. The second laptop announces itself on the network, and the main laptop looks."""
+import hashlib
 import ipaddress
 import socket
 import ssl
@@ -9,7 +10,6 @@ from gi.repository import Gio, GLib
 
 from .. import log
 from ..dbus import call, wait_for
-from ..files import recall
 from .link import Link
 
 # KEEP both the same on the two laptops, or they do not find each other.
@@ -41,7 +41,7 @@ def is_nearby(address):
 def announce(old=None):
     """Second laptop: tells the network that it is here, and takes the old announcement back. Returns the new one."""
     bus = _system_bus()
-    entry = GLib.Variant("(iiussssqaay)", (ANY, ANY, 0, socket.gethostname(), SERVICE, "", "", PORT, []))
+    entry = GLib.Variant("(iiussssqaay)", (ANY, ANY, 0, _unique_name(), SERVICE, "", "", PORT, []))
     if old:
         with suppress(GLib.Error):
             call(bus, AVAHI, old, f"{AVAHI}.EntryGroup", "Free")
@@ -55,17 +55,20 @@ def announce(old=None):
         return None
 
 
-def find(key, everywhere):
-    """Main laptop: a connection to the second laptop, or None."""
+def find(laptop, everywhere):
+    """Main laptop: a connection to this second laptop, or None."""
     # Most of the time it still has the address from last time
-    last = recall("address")
+    key, last = laptop.key(), laptop.recall("address")
     link = connect(last, key) if last else None
     if link or not everywhere:
         return link
 
-    # Otherwise ask the whole network
-    for address in _announced_addresses():
+    # Otherwise ask the whole network. When its name is there, do not bother the other laptops.
+    announced = _announced()
+    known = [found for found in announced if found[0] == laptop.recall("announced")]
+    for name, address in known or announced:
         if address != last and (link := connect(address, key)):
+            laptop.remember("announced", name)
             return link
     return None
 
@@ -88,16 +91,23 @@ def connect(address, key):
     return None
 
 
+def _unique_name():
+    """The name of this laptop, with four letters behind it, because many laptops keep the name from the installer."""
+    with open("/etc/machine-id", "rb") as file:
+        letters = hashlib.sha256(b"laptop-second-screen" + file.read()).hexdigest()[:4]
+    return f"{socket.gethostname()[:50]} {letters}"
+
+
 @cache
 def _system_bus():
     """KEEP this connection for as long as the app runs, because the announcement ends with it."""
     return Gio.bus_get_sync(Gio.BusType.SYSTEM)
 
 
-def _announced_addresses():
-    """Where second laptops have announced themselves, IPv4 first."""
+def _announced():
+    """The names and addresses of the second laptops that have announced themselves, IPv4 first."""
     bus = _system_bus()
-    found, done, addresses = [], [], []
+    found, done, laptops = [], [], []
 
     def heard(_bus, _sender, _path, _interface, signal, details):
         if signal == "ItemNew":
@@ -121,8 +131,8 @@ def _announced_addresses():
     # An old announcement may not answer anymore. The others still count.
     for announcement in found:
         with suppress(GLib.Error, OSError):
-            addresses.append(_address_of(bus, announcement))
-    return sorted(set(addresses), key=lambda address: ":" in address)
+            laptops.append((announcement[2], _address_of(bus, announcement)))
+    return sorted(set(laptops), key=lambda laptop: ":" in laptop[1])
 
 
 def _address_of(bus, announcement):

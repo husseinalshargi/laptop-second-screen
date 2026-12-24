@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{"Name": "Hussein Alshargi"}],
+        "Category": "Utilities",
+        "Description": "Use another laptop as a wireless second monitor",
+        "EnabledByDefault": true,
+        "Icon": "io.github.husseinalshargi.LaptopSecondScreen",
+        "Id": "io.github.husseinalshargi.LaptopSecondScreen",
+        "License": "MIT",
+        "Name": "Laptop Second Screen",
+        "Website": "https://github.com/husseinalshargi/laptop-second-screen"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

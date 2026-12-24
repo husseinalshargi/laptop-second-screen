@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Laptop Second Screen
+Exec="@APP@"
+Icon=@ID@
+# KEEP this entry although no menu shows it. Without it, KDE does not accept the ID of this laptop's service.
+NoDisplay=true

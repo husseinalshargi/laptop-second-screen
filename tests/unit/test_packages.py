@@ -20,8 +20,10 @@ FAMILIES = {
 class PackagesTest(unittest.TestCase):
     def setUp(self):
         self.there, self.asked = [], []
-        for patch in (mock.patch.multiple(packages, _works=self.works, _as_admin=self.asked.append, check=lambda: None),
-                      mock.patch("os.geteuid", lambda: 1000), contextlib.redirect_stdout(io.StringIO())):
+        for patch in (mock.patch.multiple(packages, _works=self.works, _as_admin=self.asked.append,
+                                          are_there=lambda: True),
+                      mock.patch("os.geteuid", lambda: 1000), mock.patch("sys.stdin", mock.Mock(isatty=lambda: True)),
+                      contextlib.redirect_stdout(io.StringIO())):
             patch.__enter__()
             self.addCleanup(patch.__exit__, None, None, None)
 
@@ -46,6 +48,17 @@ class PackagesTest(unittest.TestCase):
             packages.install_missing()
         self.assertEqual(self.asked, ["pacman --sync --needed avahi"])
 
+    def test_without_a_terminal_nobody_has_to_answer_a_question(self):
+        for family, systems in FAMILIES.items():
+            with self.subTest(family), self.on(systems[0]), mock.patch("sys.stdin", mock.Mock(isatty=lambda: False)), \
+                 mock.patch.object(packages, "notify") as notify:
+                self.asked.clear()
+                packages.install_missing()
+                program, answer, *_ = self.asked[0].split()
+                self.assertEqual((program, answer),
+                                 (packages.SYSTEMS[family].add.split()[0], packages.SYSTEMS[family].yes))
+                self.assertIn("window opens", notify.call_args[0][0])
+
     def test_a_ready_system_never_asks_for_the_password(self):
         self.there = [*packages.SYSTEMS["fedora"].packages, "avahi-daemon"]
         with self.on({"ID": "fedora"}):
@@ -59,8 +72,11 @@ class PackagesTest(unittest.TestCase):
         self.assertEqual(self.asked, ["systemctl enable --now avahi-daemon"])
 
     def test_an_unknown_system_is_left_alone(self):
+        self.there = ["avahi-daemon"]
         with self.on({"ID": "nixos"}):
-            packages.install_missing()
+            packages.prepare()
+            with mock.patch.object(packages, "are_there", lambda: False):
+                self.assertRaisesRegex(SetupProblem, "Please install PyGObject", packages.prepare)
         self.assertEqual(self.asked, [])
 
     def test_the_app_refuses_to_start_with_sudo(self):
@@ -70,6 +86,11 @@ class PackagesTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
+    def test_a_message_that_nobody_can_show_stops_nothing(self):
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("busctl")) as run:
+            packages.notify("Installing")
+        self.assertTrue(run.called)
+
     def test_a_failed_command_is_explained(self):
         for name in ("false", "/no/such/program"):
             with self.subTest(name), contextlib.redirect_stdout(io.StringIO()) as shown, \

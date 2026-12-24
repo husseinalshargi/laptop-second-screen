@@ -12,6 +12,7 @@ from ..files import recall
 from ..kde import changes
 from ..kde.screens import own_size
 from ..network.link import EARLY, PROTOCOL
+from ..status import ON, tell
 from ..video import decoders
 from ..video.pipeline import Gst, problem_with, start, stop
 
@@ -22,7 +23,7 @@ AWAKE = "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.free
 WINDOW_CLOSED = "Output window was closed"
 
 
-def show(link, bus, able):
+def show(laptop, link, bus, able):
     """Shows the picture until something ends it, and returns the reason.
 
     `able` has a decoder for each kind of video. This takes out the ones that break right away.
@@ -33,7 +34,10 @@ def show(link, bus, able):
     # Tell the main laptop what we have. It answers with the kind of video it picked.
     # That can take long, because KDE may first ask its user for permission.
     link.send({"protocol": PROTOCOL, "name": socket.gethostname(), "screen": own_size(), "kinds": list(able)})
-    kind = link.next_message()["kind"]
+    # Version 0.1 does not tell its name.
+    answer = link.next_message()
+    kind = answer["kind"]
+    laptop.meet(answer.get("name"))
 
     player, started = None, time.monotonic()
     try:
@@ -78,6 +82,7 @@ def _watch(link, bus, player):
             if link.pictures and not showing:
                 showing = True
                 log("showing the second screen")
+                tell(ON)
                 ticket = _stay_awake(bus)
                 _switch_desktop_once(bus)
             STOP.wait(0.2)

@@ -1,5 +1,7 @@
-"""Asks KDE which screens there are, and puts the extra screen beside the others."""
+"""Asks KDE which screens there are, and puts the extra ones beside the others."""
 import json
+import math
+import re
 import subprocess
 import time
 
@@ -7,10 +9,13 @@ from .. import APP_ID, log
 from ..dbus import kde_version
 from ..files import recall, remember
 
+# KDE puts the ID of the laptop at the end of the name of its extra screen
+EXTRA = re.compile(rf"{re.escape(APP_ID)}\.Laptop\d+$")
+
 
 def own_size():
     """The size of this laptop's main screen in pixels."""
-    _extra, own = _screens()
+    own = _screens()
     if not own:
         return [1920, 1080]
 
@@ -32,66 +37,74 @@ def possible_size(wanted):
     return wanted if kde_version() >= (6, 8) else [1920, 1080]
 
 
-def place_beside(side, size):
-    """Moves the extra screen to this side. After that, KDE remembers where the user puts it."""
-    # Do this again when the size changes, or a gap between the screens stops the mouse
-    place = f"{side} {size[0]}x{size[1]}"
-    if recall("placed") == place:
-        return
-    extra, own = _wait_for_screens()
-    if not extra:
-        log("the extra screen did not appear in the display settings")
-        return
+def arrange(sides):
+    """Puts the extra screens on their sides. `sides` has "left" or "right" for the ID of each laptop with a screen now.
 
-    # Left: the extra screen starts at 0 and the others move right. Right: it starts where the others end.
-    first = min(own, key=lambda screen: screen["pos"]["x"])
-    last = max(own, key=_right_edge)
-    shift = (_width(extra) if side == "left" else 0) - first["pos"]["x"]
-    places = [(screen, screen["pos"]["x"] + shift, screen["pos"]["y"]) for screen in own]
+    KDE remembers the places for every set of screens, also when the user changes them. So call this whenever a screen
+    has come or gone, and it only moves something when a set is new, or when a side or a size has changed.
+    Returns False when it has to be called again, because KDE needs a moment to add or to remove a screen.
+    """
+    screens = _screens()
+    if {found[0] for screen in screens if (found := EXTRA.search(screen["name"]))} != set(sides):
+        return False
+    left, right = ([screen for laptop in sides for screen in screens
+                    if sides[laptop] == side and screen["name"].endswith(laptop)] for side in ("left", "right"))
+    own = [screen for screen in screens if screen not in left + right]
 
-    # KEEP it at the height of its neighbour, or the mouse cannot cross over when one screen stands above another
-    if side == "left":
-        places.append((extra, 0, first["pos"]["y"]))
-    else:
-        places.append((extra, _right_edge(last) + shift, last["pos"]["y"]))
+    known = json.loads(recall("arranged") or "{}")
+    names = " ".join(sorted(screen["name"] for screen in screens))
+    wanted = " | ".join(" ".join(f"{screen['name']} {_size(screen)}" for screen in side) for side in (left, right))
+    if known.get(names) == wanted or not own:
+        return True
 
-    # KEEP the extra screen last in line. If it becomes the main screen, the panel moves there.
+    # From left to right, and the first laptop is always the one next to the own screens. KEEP the extra screens
+    # at the height of their neighbour, or the mouse cannot cross over when one screen stands above another.
+    first, last = min(own, key=_left_edge), max(own, key=_right_edge)
+    places, edge = [], 0
+    for screen in reversed(left):
+        places.append((screen, edge, first["pos"]["y"]))
+        edge += _width(screen)
+    shift = edge - _left_edge(first)
+    places += [(screen, _left_edge(screen) + shift, screen["pos"]["y"]) for screen in own]
+    edge = _right_edge(last) + shift
+    for screen in right:
+        places.append((screen, edge, last["pos"]["y"]))
+        edge += _width(screen)
+
+    # KEEP the extra screens last in line. If one becomes the main screen, the panel moves there.
     orders = [f"output.{screen['id']}.position.{x},{y}" for screen, x, y in places]
-    orders += [f"output.{screen['id']}.priority.{number}" for number, screen in enumerate([*own, extra], 1)]
+    orders += [f"output.{screen['id']}.priority.{number}" for number, screen in enumerate([*own, *left, *right], 1)]
     _kscreen(*orders)
 
     # Look again, to be sure that it worked
     time.sleep(1)
-    extra, own = _screens()
-    if extra and own and (extra["pos"]["x"] < own[0]["pos"]["x"]) == (side == "left"):
-        remember("placed", place)
-        log(f"placed the extra screen on the {side}")
+    now = {screen["name"]: _left_edge(screen) for screen in _screens()}
+    if all(abs(now.get(screen["name"], math.inf) - x) < 2 for screen, x, _y in places):
+        remember("arranged", json.dumps({**known, names: wanted}))
+        log("put the extra screens on their sides")
     else:
-        log("the extra screen could not be moved")
-
-
-def _wait_for_screens():
-    """The extra screen needs a moment to appear, so this looks for up to five seconds."""
-    for _ in range(20):
-        time.sleep(0.25)
-        extra, own = _screens()
-        if extra and own:
-            return extra, own
-    return None, []
+        log("the extra screens could not be moved")
+    return True
 
 
 def _screens():
-    """The extra screen, and the laptop's own screens with the main one first."""
+    """All screens that are on, the main one first."""
     try:
         screens = json.loads(_kscreen("-j"))["outputs"]
     except (ValueError, KeyError):
-        return None, []
+        return []
 
     # KDE does not say "enabled" for extra screens, so only skip the ones that are really off
     screens = [screen for screen in screens if screen.get("enabled") is not False and screen.get("size")]
-    own = [screen for screen in screens if APP_ID not in screen["name"]]
-    extra = next((screen for screen in screens if APP_ID in screen["name"]), None)
-    return extra, sorted(own, key=lambda screen: screen.get("priority", 99))
+    return sorted(screens, key=lambda screen: screen.get("priority", 99))
+
+
+def _size(screen):
+    return f"{screen['size']['width']}x{screen['size']['height']}"
+
+
+def _left_edge(screen):
+    return screen["pos"]["x"]
 
 
 def _right_edge(screen):
@@ -103,4 +116,9 @@ def _width(screen):
 
 
 def _kscreen(*orders):
-    return subprocess.run(["kscreen-doctor", *orders], capture_output=True, text=True, check=False).stdout
+    command = ["kscreen-doctor", *orders]
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=10).stdout
+    except subprocess.TimeoutExpired:
+        # KDE hangs, for example because it starts again at the moment
+        return ""

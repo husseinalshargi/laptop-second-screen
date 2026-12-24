@@ -1,18 +1,21 @@
 """The second laptop's door. It lets the main laptop in, and a stranger cannot block it."""
 import queue
+import ssl
 import threading
 
 from .. import STOP, log
 from ..network.finder import is_nearby, listen
 from ..network.link import Link
+from ..status import OTHER_CODE, WAITING, tell
 
 # How many visitors may be at the door at the same time
 MOST_VISITORS = 20
 
 
 class Door:
-    def __init__(self, key):
-        self._key = key
+    def __init__(self, laptop):
+        self._key = laptop.key()
+        self._met = bool(laptop.settings()["name"])
         self._guests = queue.SimpleQueue()
         self._places = threading.Semaphore(MOST_VISITORS)
         self._socket = listen()
@@ -49,8 +52,14 @@ class Door:
         """Only a laptop with our key comes in."""
         try:
             self._guests.put(Link(sock, self._key, main=False))
+            self._met = True
         except OSError as error:
             log(f"refused {address}: {error}")
             sock.close()
+
+            # Right after typing the code, this most likely means that it has a mistake. Later it is only another
+            # laptop that knocks at every door, because it cannot find its own second laptop.
+            if isinstance(error, ssl.SSLError) and not self._met:
+                tell(WAITING, OTHER_CODE)
         finally:
             self._places.release()

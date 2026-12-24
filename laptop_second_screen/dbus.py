@@ -1,6 +1,7 @@
 """Small helpers to talk to KDE and other services over D-Bus."""
 import re
 import time
+from contextlib import suppress
 
 from gi.repository import Gio, GLib
 
@@ -44,14 +45,20 @@ def wait_for(ready, seconds, meanwhile=lambda: None, even_when_stopping=False):
 
 def notify(title, text):
     """Shows a KDE notification for five seconds."""
+    # The text may come from the other laptop, and KDE would show links and pictures in it
+    text = GLib.markup_escape_text(text)
     hints = {"desktop-entry": GLib.Variant("s", APP_ID)}
     message = GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, APP_ID, title, text, [], hints, 5000))
-    call(session_bus(), "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-         "org.freedesktop.Notifications", "Notify", message)
+    # While KDE's desktop is starting again, nobody can show it
+    with suppress(GLib.Error):
+        call(session_bus(), "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+             "org.freedesktop.Notifications", "Notify", message)
 
 
 def kde_version():
     """The version of KDE that is running now, for example (6, 8)."""
     text = call(session_bus(), "org.kde.KWin", "/KWin", "org.kde.KWin", "supportInformation")[0]
-    major, minor = re.search(r"KWin version: (\d+)\.(\d+)", text).groups()
-    return int(major), int(minor)
+    found = re.search(r"KWin version: (\d+)\.(\d+)", text)
+
+    # A KDE that says it in another way is surely a newer one
+    return (int(found[1]), int(found[2])) if found else (99, 0)

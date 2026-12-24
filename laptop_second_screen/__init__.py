@@ -9,8 +9,9 @@ APP_NAME = "Laptop Second Screen"
 # With a new ID, KDE forgets all of them and asks for permission again.
 APP_ID = "io.github.husseinalshargi.LaptopSecondScreen"
 
-# Set when the background service is asked to stop
+# Set when the background service is asked to stop, and when it has to look at its settings again
 STOP = threading.Event()
+NEW_SETTINGS = threading.Event()
 
 
 def log(*words):

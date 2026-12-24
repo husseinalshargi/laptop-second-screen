@@ -1,4 +1,4 @@
-"""What the app changes in KDE's settings, and how it takes that back."""
+"""What the app reads and changes in KDE's settings, and how it takes that back."""
 import json
 import subprocess
 
@@ -27,17 +27,19 @@ def has_desktop():
 
 
 def make(role):
-    """Changes the settings for this role. It is fine to do this again."""
+    """Changes the settings that a "main" or a "second" laptop needs. It is fine to do this again."""
     if role == "main":
         changes = ON_MAIN_LAPTOP
     else:
         _create_desktop()
         changes = ON_SECOND_LAPTOP + _window_rule()
 
-    # Remember what was there before the first change, so take_back() can restore it
-    if not recall("before"):
-        before = [(file, group, key, _read(file, group, key)) for file, group, key, _value in changes]
-        remember("before", json.dumps(before))
+    # Remember what was there before the first change, so take_back() can restore it.
+    # A new version of the app may change more than the last one, so add what is not on the list yet.
+    before = json.loads(recall(f"before-{role}") or "[]")
+    known = [place for *place, _old in before]
+    before += [[*place, _read(*place)] for *place, _new in changes if place not in known]
+    remember(f"before-{role}", json.dumps(before))
     for change in changes:
         _write(*change)
     if role == "second":
@@ -47,15 +49,28 @@ def make(role):
 
 def take_back(role):
     """Puts everything back as it was before make()."""
-    for file, group, key, old in json.loads(recall("before") or "[]"):
+    before = recall(f"before-{role}")
+    if not before:
+        return
+    for file, group, key, old in json.loads(before):
         _write(file, group, key, old or "--delete")
-    forget("before")
+    forget(f"before-{role}")
     if role == "second":
         _list_window_rule(False)
         if has_desktop():
             _desktops("removeDesktop", GLib.Variant("(s)", (recall("desktop"),)))
         forget("desktop")
         _reload_kwin("unloadEffect")
+
+
+def toggle_keys():
+    """The keys that turn the second screens on and off. People can change them in System Settings."""
+    place = "--group", "services", "--group", f"{APP_ID}.desktop", "--key", "toggle"
+    command = ["kreadconfig6", "--file", "kglobalshortcutsrc", *place, "--default", "Meta+Shift+P"]
+    keys = subprocess.run(command, capture_output=True, text=True, check=False).stdout
+
+    # KDE puts a tab between two shortcuts for the same thing, and "none" when there is no shortcut
+    return keys.split("\t")[0].strip().removeprefix("none")
 
 
 def _window_rule():
