@@ -1,4 +1,4 @@
-# Installs the packages for real on every system from the README, and tests the app there.
+# Makes a whole computer out of every system from the README, with KDE and systemd, and uses the app in it.
 #
 # It runs for every pull request that is ready, and nothing gets into main before all systems are green.
 # Every Monday it also tries main, because Arch and openSUSE Tumbleweed always have the newest KDE.
@@ -19,44 +19,91 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Runs something in that computer as its user. KEEP the CI there. It tells an older KWin where the graphics chip is.
+  AS_USER: >-
+    docker exec --user someone --workdir /home/someone/app --env HOME=/home/someone --env LANG=C.UTF-8 --env CI=1
+    --env XDG_RUNTIME_DIR=/run/user/1234 --env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1234/bus computer
+
 jobs:
   check:
     name: ${{ matrix.system }}
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    container: ${{ matrix.system }}
+    timeout-minutes: 30
     strategy:
       # When one system has a problem, still look at the others
       fail-fast: false
       matrix:
-        # These small images lack what every desktop has, so prepare them first
+        # What a fresh KDE has, and the tool that clicks in the window.
+        # KEEP the packages of the app out of here, because the app has to bring them.
         include:
-          - {system: "archlinux:latest", install: "pacman -Syu --noconfirm", desktop: "plasma-desktop dbus"}
-          - {system: "debian:13", install: "apt-get install -y", first: "apt-get update", desktop: "plasma-desktop dbus-daemon"}
-          - {system: "ubuntu:26.04", install: "apt-get install -y", first: "apt-get update", desktop: "plasma-desktop dbus-daemon"}
-          - {system: "fedora:43", install: "dnf install -y", desktop: "plasma-desktop dbus-daemon"}
-          - {system: "fedora:44", install: "dnf install -y", desktop: "plasma-desktop dbus-daemon"}
-          - {system: "opensuse/tumbleweed", install: "zypper --non-interactive install", desktop: "plasma6-desktop dbus-1-daemon"}
+          - system: "archlinux:latest"
+            install: "pacman -Syu --noconfirm python sudo plasma-desktop xdg-desktop-portal-kde kdialog wireplumber ttf-dejavu"
+          - system: "debian:13"
+            install: "apt-get update && apt-get install -y --no-install-recommends python3 sudo systemd-sysv dbus-user-session libpam-systemd plasma-desktop kwin-wayland xdg-desktop-portal-kde libkscreen-bin kpackagetool6 kdialog pipewire wireplumber libgl1-mesa-dri fonts-dejavu-core"
+          - system: "ubuntu:26.04"
+            install: "apt-get update && apt-get install -y --no-install-recommends python3 sudo systemd-sysv dbus-user-session libpam-systemd plasma-desktop kwin-wayland xdg-desktop-portal-kde libkscreen-bin kpackagetool6 kdialog pipewire wireplumber libgl1-mesa-dri fonts-dejavu-core qt6-declarative-dev-tools qml6-module-qttest"
+          - system: "fedora:44"
+            install: "dnf install -y python3 sudo systemd dbus-daemon plasma-desktop xdg-desktop-portal-kde kdialog wireplumber mesa-dri-drivers dejavu-sans-fonts qt6-qtdeclarative-devel"
+          - system: "fedora:45"
+            install: "dnf install -y python3 sudo systemd dbus-daemon plasma-desktop xdg-desktop-portal-kde kdialog wireplumber mesa-dri-drivers dejavu-sans-fonts qt6-qtdeclarative-devel"
+          - system: "opensuse/tumbleweed"
+            install: "zypper --non-interactive install python3 sudo systemd dbus-1-daemon plasma6-desktop xdg-desktop-portal-kde6 kdialog wireplumber Mesa-dri dejavu-fonts qt6-declarative-tools"
     steps:
-      - run: ${{ matrix.first || 'true' }} && ${{ matrix.install }} python3 tar gzip
       - uses: actions/checkout@v5
-      - name: Install the packages
-        run: python3 tests/real/packages_check.py
-      - name: Unit tests
-        run: python3 -W ignore -m unittest discover tests/unit
+      - name: Install KDE
+        run: |
+          docker run --name new --volume $PWD:/app ${{ matrix.system }} sh -c '
+            ${{ matrix.install }} > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }
+            useradd --create-home --uid 1234 someone
+            for group in video render; do usermod --append --groups $group someone || true; done
+            cp -r /app /home/someone/app && chown -R someone /home/someone/app'
+          docker commit new ready > /dev/null
 
-      # These computers have no graphics chip, so this shows what a laptop without a usable one can do
+      # This graphics chip only exists in software. KDE cannot make an extra screen without one.
+      - name: Start the computer
+        run: |
+          sudo modprobe vgem
+          docker run --detach --name computer --privileged --cgroupns private --shm-size 2g \
+            --tmpfs /run:exec --tmpfs /tmp:exec,mode=1777 ready /sbin/init
+          timeout 60 sh -c "until docker exec computer loginctl enable-linger someone; do sleep 1; done"
+          timeout 60 sh -c "until $AS_USER systemctl --user set-environment XDG_CURRENT_DESKTOP=KDE; do sleep 1; done"
+
+      - name: Bring what the app needs
+        run: |
+          docker exec --workdir /home/someone/app computer python3 tests/real/packages_check.py
+          docker exec computer systemctl enable --now avahi-daemon
+      - name: Unit tests
+        run: $AS_USER python3 -W ignore -m unittest discover tests/unit
+
+      # These computers have no real graphics chip, so this shows what a laptop without a usable one can do
       - name: Make and show video with the processor
         run: |
-          python3 tests/real/hardware_check.py processor | tee shown
+          set -o pipefail
+          $AS_USER python3 tests/real/hardware_check.py processor | tee shown
           grep -q ' ok' shown
-
-      # The window belongs to KDE's desktop, so it has to work with the version of KDE that this system has
       - name: Open the window
+        run: $AS_USER python3 tests/real/looks_check.py
+
+      # Before KDE 6.4, only Plasma itself can load the window. The second time, the user has a big font.
+      - name: Click and type in the window
+        if: ${{ matrix.system != 'debian:13' }}
         run: |
-          ${{ matrix.install }} ${{ matrix.desktop }} > /dev/null
-          export XDG_RUNTIME_DIR=$(mktemp -d)
-          python3 tests/real/looks_check.py
+          for font in 10 14; do
+            $AS_USER kwriteconfig6 --group General --key font "DejaVu Sans,$font"
+            $AS_USER sh -c 'QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=kde \
+              $(ls /usr/lib*/qt6/bin/qmltestrunner | head -1) -input tests/window'
+          done
+          $AS_USER kwriteconfig6 --group General --key font --delete
+
+      # The invisible desktop of KDE 6.3 cannot make extra screens. That only works on a real one.
+      - name: Use the whole app
+        if: ${{ matrix.system != 'debian:13' }}
+        run: $AS_USER python3 tests/real/window_check.py
+      - name: Pair two laptops
+        if: ${{ matrix.system != 'debian:13' }}
+        run: $AS_USER python3 tests/real/pair_check.py
 
   # The one check that main asks for, so the list of systems can change without anybody changing the rules of main
   all-systems:

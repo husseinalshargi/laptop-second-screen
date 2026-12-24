@@ -91,6 +91,7 @@ Comments that start with `KEEP` mark these places in the code.
 | a new player for every connection on the second laptop | a decoder that is stuck stays stuck |
 | the goodbye, and that the other laptop closes first after it | the other laptop looks at an old picture for 20 seconds |
 | only the text of an error, not the error itself | about 90 MB of graphics memory stay behind after every connection |
+| the wish of the recorder, and the look at the screen before it starts | when the screen is gone, it can record the camera |
 | `KillMode=process` in the service | an old mount stays behind after every stop |
 | the window rule list away from KDE 6.8 and newer | KDE deletes the user's own window rules |
 | only texts between the window and its service | the window does not work in KDE before 6.8 |
@@ -113,10 +114,10 @@ This is what the app uses from KDE, and what still works when one of them breaks
 | `kpackagetool6`, `plasmawindowed` and the D-Bus module of Plasma | the window and the icon | the screens and the keys go on |
 | the shortcut in the menu entry | the keys | the switch in the window |
 
-When KDE crashes while a screen is on, the app makes a new one a few seconds later.
+When KDE or PipeWire crashes while a screen is on, the app makes a new one a few seconds later. On some systems before
+KDE 6.8, the portal hangs after a crash of PipeWire, and only a new sign-in helps.
 
-The window depends on KDE the most, so nothing else needs it. Every Monday, GitHub installs the app with the newest KDE and
-opens the window there.
+The window depends on KDE the most, so nothing else needs it. Every Monday, GitHub uses the whole app with the newest KDE.
 
 ## What we tried and did not keep
 
@@ -125,6 +126,7 @@ opens the window there.
 | SRT for the video | it got stuck after the first lost packet, while the other connection stayed fine |
 | KRdp, KDE's own remote desktop | it never sends the mouse pointer for an extra screen |
 | `vah264lpenc`, Intel's H.264 encoder that saves power | it can crash the graphics chip |
+| the portal's own connection to the pictures | some versions of the portal hang for ever then, and no app can share a screen |
 | a KWin script to place the window | it took the keyboard away from the window in use |
 | a window made with PySide | it is a very big package on some systems, and Plasma can show a window without it |
 
@@ -132,17 +134,23 @@ opens the window there.
 
 ```bash
 python3 -m unittest discover tests/unit    # fast, no KDE needed
+
+# Clicks and types in the window, with a stand-in for the app's service
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/window
+
 python3 tests/real/picture_check.py        # the second laptop's side in an invisible KDE desktop
 python3 tests/real/window_check.py         # the whole app, with two pretend laptops, in an invisible KDE desktop
 python3 tests/real/pair_check.py           # two invisible desktops find each other and pair, like two real laptops
+python3 tests/real/random_check.py         # both sleep, crash and turn off at random, and have to find together again
 python3 tests/real/looks_check.py          # the window in every situation, without a screen
 python3 tests/real/hardware_check.py       # every encoder, and the best decoder for each kind of video
 ```
 
-GitHub runs the first line for every pull request that is ready, on every system from the README, after it has installed
-the packages there for real. It also makes and shows video there with the processor, and opens the window in that system's
-version of KDE. Nothing gets into `main` before all of them are green.
+For every pull request that is ready, GitHub makes a whole computer out of every system from the README, with KDE and
+systemd. The app installs itself there, and then all of these run, except the ones for the picture and the random game.
+The invisible desktop of Debian 13 cannot make extra screens, so some of them are left out there. Nothing gets into `main`
+before all systems are green.
 
 Run the two checks for the picture and the hardware after a change to the video. They find pictures that are late, missing,
-damaged or in the wrong place.
+damaged or in the wrong place. The random game is for changes to the services and the connection.
 `hardware_check.py` uses your real graphics chip, so save your work before you run it.
