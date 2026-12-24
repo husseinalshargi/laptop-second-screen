@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.1
+
+- Changing between Share and Receive moves to the side, like between two pages. Before, the code field lay on top of the
+  laptops for a moment.
+- After you go back to Share, the hidden code field no longer gets what you type.
+
 ## 1.0.0
 
 Everything is in one window now.
