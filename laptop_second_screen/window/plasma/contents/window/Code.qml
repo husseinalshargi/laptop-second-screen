@@ -28,7 +28,7 @@ Item {
 
     PlasmaComponents.Label {
         width: parent.width
-        y: -122 * code.fit - height - 20
+        y: Math.max(4 - code.y, -122 * code.fit - height - 20)
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
@@ -39,9 +39,11 @@ Item {
             : code.problem || "Type the code that the other laptop shows under Share"
     }
 
-    // The code is in the middle of the light between the two laptops
+    // The code is in the middle of the light between the two laptops, and moves with it
+    readonly property real middle: desk.home + (desk.newcomer * desk.wide / 2 - 12) * fit
+
     PlasmaComponents.Label {
-        anchors { horizontalCenter: parent.horizontalCenter; horizontalCenterOffset: -55 * code.fit }
+        x: code.middle - width / 2
         y: -55 * code.fit - height / 2
         visible: code.desk.adding
         text: code.desk.service.code.replace(/-/g, " ")
@@ -50,7 +52,7 @@ Item {
 
     PlasmaComponents.TextField {
         id: field
-        anchors { horizontalCenter: parent.horizontalCenter; horizontalCenterOffset: -55 * code.fit }
+        x: code.middle - width / 2
         y: -55 * code.fit - height / 2
         visible: code.desk.typing
         width: 310 * code.fit
