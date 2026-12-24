@@ -1,24 +1,26 @@
-# Written by Laptop Second Screen. After moving the app, run it once with the word "install" to write this again.
+# Written by Laptop Second Screen. This one works for the window, and it starts the services of the paired laptops.
 [Unit]
 Description=Laptop Second Screen
 PartOf=graphical-session.target
-After=graphical-session.target plasma-xdg-desktop-portal-kde.service
+After=graphical-session.target
 # The app only works in KDE, not in another desktop on the same laptop
 ConditionEnvironment=XDG_CURRENT_DESKTOP=KDE
 StartLimitIntervalSec=0
 
 [Service]
+Type=dbus
+BusName=@ID@
 ExecStart="@APP@" run
 Restart=on-failure
 RestartSec=2
 RestartSteps=5
 RestartMaxDelaySec=120
-# A wrong setting or a missing package does not fix itself.
+# A missing package does not fix itself
 RestartPreventExitStatus=78
 # KEEP this. It leaves the AppImage's helper alone, which unmounts the app's files when the app has ended.
 # When systemd stops the helper by force, an old mount stays behind every time.
 KillMode=process
-TimeoutStopSec=5
+TimeoutStopSec=10
 
 [Install]
 WantedBy=graphical-session.target

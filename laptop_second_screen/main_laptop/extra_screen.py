@@ -6,7 +6,6 @@ from contextlib import suppress
 from gi.repository import Gio, GLib
 
 from ..dbus import call, handle_events, wait_for
-from ..files import recall, remember
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
@@ -27,7 +26,8 @@ class PermissionDenied(Exception):
 class ExtraScreen:
     """An extra KDE screen. It stays until close(), or until the user stops sharing in KDE's tray."""
 
-    def __init__(self, bus, link):
+    def __init__(self, laptop, bus, link):
+        self._laptop = laptop
         self._bus = bus
         self._link = link
         self._ended = False
@@ -48,7 +48,7 @@ class ExtraScreen:
         wanted = {"types": GLib.Variant("u", NEW_SCREEN),
                   "cursor_mode": GLib.Variant("u", POINTER_IN_PICTURE),
                   "persist_mode": GLib.Variant("u", UNTIL_TAKEN_BACK)}
-        if permission := recall("permission"):
+        if permission := self._laptop.recall("permission"):
             wanted["restore_token"] = permission
         self._ask("SelectSources", "(oa{sv})", self._session, **wanted)
 
@@ -57,7 +57,7 @@ class ExtraScreen:
         self.node = answer["streams"][0][0]
 
         # KEEP saving this every time. KDE may give a new one at each start, and then the old one stops working.
-        remember("permission", answer.get("restore_token", ""))
+        self._laptop.remember("permission", answer.get("restore_token", ""))
 
         # Get the connection that the pictures come from
         reply, files = self._bus.call_with_unix_fd_list_sync(

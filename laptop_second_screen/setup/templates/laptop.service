@@ -1,0 +1,23 @@
+# Written by Laptop Second Screen, one for each paired laptop. The app's service starts it.
+[Unit]
+Description=Laptop Second Screen, laptop @NUMBER@
+PartOf=graphical-session.target
+After=graphical-session.target plasma-xdg-desktop-portal-kde.service
+# The app only works in KDE, not in another desktop on the same laptop
+ConditionEnvironment=XDG_CURRENT_DESKTOP=KDE
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart="@APP@" run @NUMBER@
+# The service tells systemd what it is doing, and the window shows it
+NotifyAccess=main
+Restart=on-failure
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=120
+# A wrong setting or a missing package does not fix itself.
+RestartPreventExitStatus=78
+# KEEP this. It leaves the AppImage's helper alone, which unmounts the app's files when the app has ended.
+# When systemd stops the helper by force, an old mount stays behind every time.
+KillMode=process
+TimeoutStopSec=10

@@ -5,6 +5,7 @@ from unittest import mock
 from laptop_second_screen.main_laptop import service, sharing
 from laptop_second_screen.main_laptop.extra_screen import PermissionDenied
 from laptop_second_screen.main_laptop.sharing import ENDED_BY_USER
+from laptop_second_screen.status import PROBLEM, WAITING
 from laptop_second_screen.video import encoders
 
 
@@ -15,7 +16,7 @@ class LoopTest(unittest.TestCase):
         Returns the waiting times and the messages to the user.
         """
         waits, messages, parts, clock = [], [], list(story), [0]
-        self.shared, self.waited_until_gone = 0, 0
+        self.shared, self.told = 0, []
 
         def share(*_):
             self.shared += 1
@@ -25,20 +26,17 @@ class LoopTest(unittest.TestCase):
                 raise what
             return what
 
-        def wait_until_gone(link):
-            self.waited_until_gone += 1
-            link.is_open = lambda: False
-
         def wait(seconds):
             waits.append(seconds)
             parts.pop(0)
 
         link = {"pictures": 0, "slowest": 0}
-        with mock.patch.multiple(service, find=lambda key, everywhere: parts[0] and mock.Mock(**link), share=share,
-                                 _wait_until_gone=wait_until_gone, STOP=mock.Mock(is_set=lambda: not parts, wait=wait),
+        with mock.patch.multiple(service, find=lambda laptop, everywhere: parts[0] and mock.Mock(**link), share=share,
+                                 STOP=mock.Mock(is_set=lambda: not parts, wait=wait), session_bus=lambda: None,
                                  time=mock.Mock(monotonic=lambda: clock[0]), log=lambda *words: None,
+                                 pipeline=mock.Mock(), tell=lambda *words: self.told.append(words),
                                  notify=lambda title, text: messages.append(text)):
-            service._look_and_share(None, b"key", {})
+            service.run(mock.Mock())
         return waits, messages
 
     def test_it_keeps_looking_and_comes_back_quickly(self):
@@ -55,13 +53,15 @@ class LoopTest(unittest.TestCase):
         waits, _ = self.run_loop(*[(3, OSError("gone"))] * 3)
         self.assertEqual(waits, [5, 10, 20])
 
-    def test_after_the_user_stops_it_stays_off_until_the_laptop_was_away(self):
-        self.run_loop(ENDED_BY_USER, "here again", "shared again")
-        self.assertEqual((self.shared, self.waited_until_gone), (2, 1))
+    def test_when_the_user_says_stop_the_service_ends(self):
+        for end in (ENDED_BY_USER, PermissionDenied()):
+            with self.subTest(end):
+                self.run_loop(None, end, "never shared")
+                self.assertEqual(self.shared, 1)
 
-    def test_a_no_in_the_permission_window_ends_it(self):
-        self.run_loop(PermissionDenied(), "never shared")
-        self.assertEqual(self.shared, 1)
+    def test_the_window_hears_about_problems_that_stay(self):
+        self.run_loop("stopped", RuntimeError("once"), RuntimeError("twice"), "stopped")
+        self.assertEqual(self.told, [(WAITING,), (WAITING,), (WAITING,), (PROBLEM, "twice"), (WAITING,)])
 
 
 class EndTest(unittest.TestCase):
@@ -97,9 +97,9 @@ class EncoderChoiceTest(unittest.TestCase):
     def choose(self, kinds, working, broken=(), last=""):
         """Returns the chosen encoder's name, and the names of the ones that were tried."""
         tried = []
-        with mock.patch.multiple(encoders, recall=lambda name: last,
-                                 can_encode=lambda encoder: tried.append(encoder.name) or encoder.name in working):
-            chosen = encoders.choose(kinds, set(broken), meanwhile=lambda: None)
+        with mock.patch.object(encoders, "can_encode",
+                               lambda encoder: tried.append(encoder.name) or encoder.name in working):
+            chosen = encoders.choose(kinds, set(broken), last, meanwhile=lambda: None)
         return chosen and chosen.name, tried
 
     def test_the_best_one_that_works_is_used(self):

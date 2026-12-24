@@ -1,23 +1,23 @@
 """One connection on the main laptop: creates the extra screen and sends its picture until something ends it."""
-import threading
+import socket
 
 from gi.repository import GLib
 
 from .. import STOP, log
 from ..dbus import wait_for
-from ..files import remember
-from ..kde.screens import place_beside, possible_size
+from ..kde.screens import possible_size
 from ..network.link import PICTURE, PROTOCOL, SILENCE
 from ..settings import SetupProblem
+from ..status import ASKING, ON, tell
 from ..video import encoders
 from ..video.pipeline import H264, Gst, problem_with, start, stop
 from .extra_screen import ExtraScreen
 
 STOPPED = "stopped"
-ENDED_BY_USER = "sharing was stopped in KDE"
+ENDED_BY_USER = "the user stopped sharing in KDE"
 
 
-def share(link, bus, settings, broken):
+def share(laptop, link, bus, broken):
     """Shares an extra screen until something ends it, and returns the reason.
 
     `broken` has the names of the encoders that never worked. This adds to it.
@@ -26,24 +26,25 @@ def share(link, bus, settings, broken):
     hello = link.next_message(SILENCE)
     if hello.get("protocol") != PROTOCOL:
         raise RuntimeError("Both laptops need the same version of the app.")
-    remember("address", link.address)
+    laptop.remember("address", link.address)
+    laptop.meet(hello["name"])
     size = possible_size(hello["screen"])
-    encoder = _pick_encoder(link, hello["kinds"], broken)
+    encoder = _pick_encoder(laptop, link, hello["kinds"], broken)
 
     # KDE asks for permission here the first time
-    screen = ExtraScreen(bus, link)
+    if not laptop.recall("permission"):
+        tell(ASKING)
+    screen = ExtraScreen(laptop, bus, link)
     recorder = maker = None
     try:
         # Tell the second laptop what is coming, and wait until it is ready
-        link.send({"kind": encoder.kind})
+        link.send({"kind": encoder.kind, "name": socket.gethostname()})
         link.next_message(10)
 
         recorder = start(encoders.capture(encoder, size, screen.fd, screen.node))
-        maker = start(encoders.encode(encoder, size, settings["max_mbit"]))
+        maker = start(encoders.encode(encoder, size, laptop.settings()["max_mbit"]))
         log(f"second screen is on: {hello['name']} at {link.address}, {size[0]}x{size[1]}, {encoder.name}")
-
-        # Moving the screen takes a few seconds, so it must not hold up the pictures
-        threading.Thread(target=place_beside, args=(settings["side"], size), daemon=True).start()
+        tell(ON, f"{size[0]} x {size[1]}, {encoder.name}")
         return _send_pictures(link, screen, recorder, maker, encoder, size)
     except (GLib.Error, RuntimeError):
         # It never worked with this encoder, so use the next one on the list from now on
@@ -52,13 +53,13 @@ def share(link, bus, settings, broken):
         raise
     finally:
         if link.pictures:
-            remember("encoder", encoder.name)
+            laptop.remember("encoder", encoder.name)
         stop(recorder, maker)
         screen.close()
 
 
-def _pick_encoder(link, kinds, broken):
-    encoder = encoders.choose(kinds, broken, meanwhile=link.beat)
+def _pick_encoder(laptop, link, kinds, broken):
+    encoder = encoders.choose(kinds, broken, laptop.recall("encoder"), meanwhile=link.beat)
     if encoder:
         return encoder
 

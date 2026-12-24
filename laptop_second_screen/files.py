@@ -1,4 +1,4 @@
-"""The app's private files: the shared key, and small facts to remember."""
+"""The app's private files, and small facts to remember."""
 import os
 from contextlib import suppress
 
@@ -12,25 +12,6 @@ def _folder(variable, default):
 
 CONFIG = _folder("XDG_CONFIG_HOME", "~/.config")
 STATE = _folder("XDG_STATE_HOME", "~/.local/state")
-
-
-def load_key():
-    """The secret key that both laptops share, or None when this laptop is not paired.
-
-    KEEP it out of logs and messages. Whoever has it can see the screen.
-    """
-    try:
-        with open(f"{CONFIG}/secret", encoding="ascii") as file:
-            key = bytes.fromhex(file.read().strip())
-    except (OSError, ValueError):
-        return None
-
-    # Somebody could guess a short key
-    return key if len(key) >= 32 else None
-
-
-def save_key(key):
-    write_private(f"{CONFIG}/secret", key.hex())
 
 
 def recall(name):
