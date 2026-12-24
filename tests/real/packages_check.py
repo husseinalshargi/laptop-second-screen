@@ -15,12 +15,10 @@ from laptop_second_screen.setup import packages
 # The parts of GStreamer that the app always uses, on every laptop
 PARTS = ["pipewiresrc", "waylandsink", "h264parse", "h265parse", "videoconvert", "appsrc", "appsink"]
 
-# How to tell each package manager not to ask
-QUIET = {"pacman": "--noconfirm", "apt-get": "-y", "dnf": "-y", "zypper": "--non-interactive"}
-
 
 def main():
-    packages._as_admin = install_without_questions
+    # There is no terminal, so the command does not ask anything, and no user who would need a password
+    packages._as_admin = lambda command: subprocess.run(["sh", "-c", command], check=True)
     packages.install_missing()
     packages.check()
 
@@ -33,11 +31,6 @@ def main():
     if missing := [part for part in PARTS if not Gst.ElementFactory.find(part)]:
         sys.exit(f"GStreamer lacks {', '.join(missing)}")
     print("The app has everything it needs.")
-
-
-def install_without_questions(command):
-    program, *rest = command.split()
-    subprocess.run([program, QUIET[program], *rest], check=True)
 
 
 if __name__ == "__main__":
