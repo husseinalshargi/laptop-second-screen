@@ -32,6 +32,11 @@ def main():
         sys.exit(78)
     except KeyboardInterrupt:
         sys.exit("\nStopped.")
+    except Exception as problem:
+        # Nobody has thought of this one, but the user still has to see something
+        if not words:
+            _show(f"Something went wrong: {problem}")
+        raise
 
 
 def _do(words):
@@ -108,5 +113,9 @@ def _run_laptop(laptop):
     except SetupProblem as problem:
         # The window shows this later, when the service has ended
         laptop.remember("problem", str(problem))
+        tell(PROBLEM, problem)
+        raise
+    except Exception as problem:
+        # systemd starts it again. The window shows meanwhile why nothing happens.
         tell(PROBLEM, problem)
         raise

@@ -1,5 +1,6 @@
 """Putting the app into a laptop, and taking it out again."""
 import os
+import runpy
 import tempfile
 import unittest
 from unittest import mock
@@ -7,13 +8,14 @@ from unittest import mock
 from gi.repository import GLib
 from stand_ins import APP, Computer
 
-from laptop_second_screen import APP_ID, app, files
+from laptop_second_screen import APP_ID, app, files, status
 from laptop_second_screen.kde import changes
 from laptop_second_screen.laptops import all_laptops, new_laptop
 from laptop_second_screen.settings import SetupProblem
 from laptop_second_screen.setup import install, packages, placing, services
 
 KEY = b"\xab" * 32
+START = os.path.abspath(f"{os.path.dirname(__file__)}/../../laptop-second-screen")
 
 
 def pair(role, **more):
@@ -84,6 +86,32 @@ class InstallTest(unittest.TestCase):
                 shown, = self.computer.ran
                 self.assertTrue(shown.startswith("kdialog" if has_kdialog else "busctl"), shown)
                 self.assertIn("the disk is full", shown)
+
+    def test_even_a_problem_that_nobody_has_thought_of_is_shown(self):
+        for problem in (OSError(28, "No space left on device"), GLib.Error("Timeout was reached")):
+            with self.subTest(problem), mock.patch.object(app, "_do", side_effect=problem), \
+                 mock.patch("sys.argv", ["app"]):
+                self.computer.ran.clear()
+                self.assertRaises(type(problem), app.main)
+                shown, = self.computer.ran
+                self.assertIn(str(problem), shown)
+
+    def test_a_system_that_is_too_old_is_explained_after_a_double_click(self):
+        for words in ([], ["run"]):
+            with self.subTest(words), mock.patch("sys.version_info", (3, 12)), mock.patch("sys.stderr"), \
+                 mock.patch("sys.argv", [START, *words]), mock.patch("shutil.which", lambda name: name), \
+                 mock.patch("subprocess.call") as window:
+                with self.assertRaises(SystemExit) as ended:
+                    runpy.run_path(START)
+                self.assertEqual((ended.exception.code, window.called), (78, not words))
+
+    def test_the_window_shows_why_a_laptop_does_not_work(self):
+        """systemd starts it again and again, and without a word the window would only say that it is connecting."""
+        laptop = pair("main")
+        with mock.patch("laptop_second_screen.main_laptop.service.run", side_effect=OSError("the disk is full")), \
+             mock.patch.object(app, "tell") as tell, mock.patch("signal.signal"):
+            self.assertRaises(OSError, app._run_laptop, laptop)
+        self.assertEqual((tell.call_args[0][0], str(tell.call_args[0][1])), (status.PROBLEM, "the disk is full"))
 
     def test_the_window_comes_to_the_front(self):
         with mock.patch.dict(os.environ, XDG_ACTIVATION_TOKEN="from KDE"):

@@ -1,10 +1,17 @@
 #!/usr/bin/python3 -sE
 """Starts Laptop Second Screen from this folder. In the AppImage, this same file is called AppRun."""
+import shutil
+import subprocess
 import sys
 
 # Older versions cannot encrypt with a shared key
 if sys.version_info < (3, 13):
-    print("Laptop Second Screen needs Python 3.13 or newer.", file=sys.stderr)
+    problem = "Laptop Second Screen needs a newer system, with Python 3.13 or newer."
+    print(problem, file=sys.stderr)
+
+    # After a double click there is no terminal
+    if len(sys.argv) == 1 and shutil.which("kdialog"):
+        subprocess.call(["kdialog", "--error", problem])
 
     # KEEP this number. It tells the service not to try again.
     sys.exit(78)
