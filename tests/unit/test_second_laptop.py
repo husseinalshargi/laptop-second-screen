@@ -13,22 +13,21 @@ class LoopTest(unittest.TestCase):
     """Runs the real loop. Each story says what one visit of the main laptop does."""
 
     def setUp(self):
-        self.now, self.told, self.stories = 1000.0, [], []
+        self.told, self.stories = [], []
         self.stop = mock.Mock(is_set=lambda: not self.stories)
         self.picture = mock.Mock()
         patches = {"STOP": self.stop, "log": mock.Mock(), "tell": lambda *words: self.told.append(words),
-                   "session_bus": mock.Mock(), "announce": mock.Mock(return_value="/new"), "show": self.show,
+                   "session_bus": mock.Mock(), "Announcement": mock.Mock(), "show": self.show,
                    "Picture": lambda bus: self.picture, "Door": lambda laptop: mock.Mock(next_guest=self.next_guest),
-                   "decoders": mock.Mock(find_working=lambda: {"h264": "decoder"}), "pipeline": mock.Mock(),
-                   "time": mock.Mock(monotonic=lambda: self.now)}
+                   "decoders": mock.Mock(find_working=lambda: {"h264": "decoder"}), "pipeline": mock.Mock()}
         patch = mock.patch.multiple(service, **patches)
         patch.start()
         self.addCleanup(patch.stop)
 
     def next_guest(self, seconds):
-        """Nobody comes for a story that is a number. Then only this much time goes by."""
-        if isinstance(self.stories[0], int):
-            self.now += self.stories.pop(0)
+        """Nobody comes for a story without anything."""
+        if self.stories[0] is None:
+            self.stories.pop(0)
             return None
         self.link = mock.Mock(goodbye=False, pictures=3)
         return self.link
@@ -43,7 +42,7 @@ class LoopTest(unittest.TestCase):
         return story
 
     def run_loop(self, *stories):
-        self.stories = [*stories, 1]
+        self.stories = [*stories, None]
         service.run(mock.Mock())
 
     def test_after_a_break_the_last_picture_stays(self):
@@ -65,9 +64,9 @@ class LoopTest(unittest.TestCase):
         self.run_loop(GLib.Error("KDE is starting again"), "stopped")
         self.assertEqual(self.stories, [])
 
-    def test_the_network_hears_about_this_laptop_again_and_again(self):
-        self.run_loop(30, 40, 30, 40)
-        self.assertEqual([call.args for call in service.announce.mock_calls], [(None,), ("/new",), ("/new",)])
+    def test_the_network_always_knows_this_laptop(self):
+        self.run_loop(None, "stopped", None)
+        self.assertEqual(service.Announcement().look_after.call_count, 4)
 
     def test_a_laptop_that_cannot_show_video_says_so(self):
         service.decoders.find_working = lambda: {}

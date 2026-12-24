@@ -75,6 +75,45 @@ class FindTest(unittest.TestCase):
         self.assertEqual(self.tried, [])
 
 
+class AnnouncementTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.news, self.asked = 1000.0, False, []
+        bus = mock.Mock(signal_subscribe=lambda *words: setattr(self, "heard", words[-1]))
+        for patch in (mock.patch.object(finder, "_system_bus", lambda: bus),
+                      mock.patch.object(finder, "handle_events", self.bring_the_news),
+                      mock.patch.object(finder, "call", self.answer),
+                      mock.patch.object(finder, "time", mock.Mock(monotonic=lambda: self.now))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.announcement = finder.Announcement()
+
+    def bring_the_news(self):
+        if self.news:
+            self.heard()
+        self.news = False
+
+    def answer(self, _bus, _service, path, _interface, method, *_words):
+        self.asked.append((method, path))
+        return [f"/entry {len(self.asked)}"]
+
+    def look(self, seconds):
+        """Returns how many announcements there are after this time."""
+        self.now += seconds
+        self.announcement.look_after()
+        return [method for method, _path in self.asked].count("Commit")
+
+    def test_the_network_hears_about_this_laptop_again_and_again(self):
+        self.assertEqual([self.look(seconds) for seconds in (0, 30, 40, 30, 40)], [1, 1, 2, 2, 3])
+        freed = [path for method, path in self.asked if method == "Free"]
+        self.assertEqual(freed, [path for method, path in self.asked if method == "Commit"][:2])
+
+    def test_it_comes_at_once_when_the_network_has_changed(self):
+        """Avahi often gives this laptop another name then, and the old announcement leads nowhere."""
+        self.look(0)
+        self.news = True
+        self.assertEqual([self.look(1), self.look(1)], [2, 2])
+
+
 class NameTest(unittest.TestCase):
     def test_two_users_of_the_same_laptop_have_different_names(self):
         """Both can be paired with the same main laptop, and one may not take the place of the other one there."""

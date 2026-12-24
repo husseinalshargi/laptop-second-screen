@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import traceback
+from types import SimpleNamespace
 
 from invisible_desktop import FOLDER, look, passed, run_inside, tell_kwin
 
@@ -49,7 +50,7 @@ def run_checks():
     # Use another port and stay quiet on the network, because a real second screen may be running
     with socket.create_server(("", 0)) as free:
         finder.PORT = free.getsockname()[1]
-    service.announce = lambda old: None
+    service.Announcement = lambda: SimpleNamespace(look_after=lambda: None)
     picture_window._stay_awake = lambda bus: None
     MAIN_LAPTOP.save_key(secrets.token_bytes(32))
     MAIN_LAPTOP.save(role="second")

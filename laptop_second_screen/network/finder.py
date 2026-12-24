@@ -4,13 +4,14 @@ import ipaddress
 import os
 import socket
 import ssl
+import time
 from contextlib import suppress
 from functools import cache
 
 from gi.repository import Gio, GLib
 
 from .. import STOP, log
-from ..dbus import call, wait_for
+from ..dbus import call, handle_events, wait_for
 from .link import Link
 
 # KEEP both the same on the two laptops, or they do not find each other.
@@ -24,6 +25,9 @@ AVAHI = "org.freedesktop.Avahi"
 
 # For Avahi: use every network card, with IPv4 and IPv6
 ANY = -1
+
+# Seconds between two announcements on the network
+ANNOUNCE_EVERY = 60
 
 # Some universities and providers use these inside. Like private addresses, they never exist on the internet.
 SHARED = ipaddress.ip_network("100.64.0.0/10")
@@ -47,21 +51,40 @@ def is_nearby(address, own):
     return address in ipaddress.ip_network((own, 64 if own.version == 6 else 24), strict=False)
 
 
-def announce(old=None):
-    """Second laptop: tells the network that it is here, and takes the old announcement back. Returns the new one."""
-    bus = _system_bus()
-    entry = GLib.Variant("(iiussssqaay)", (ANY, ANY, 0, _unique_name(), SERVICE, "", "", PORT, []))
-    if old:
-        with suppress(GLib.Error):
-            call(bus, AVAHI, old, f"{AVAHI}.EntryGroup", "Free")
-    try:
-        new = call(bus, AVAHI, "/", f"{AVAHI}.Server", "EntryGroupNew")[0]
-        call(bus, AVAHI, new, f"{AVAHI}.EntryGroup", "AddService", entry)
-        call(bus, AVAHI, new, f"{AVAHI}.EntryGroup", "Commit")
-        return new
-    except GLib.Error as error:
-        log("could not announce this laptop on the network:", error.message)
-        return None
+class Announcement:
+    """Second laptop: tells the network that it is here."""
+
+    def __init__(self):
+        self._entry, self._next_time = None, 0
+        _system_bus().signal_subscribe(AVAHI, f"{AVAHI}.Server", "StateChanged", "/", None,
+                                       Gio.DBusSignalFlags.NONE, self._on_change)
+
+    def look_after(self):
+        """Announces this laptop when it is time for that. Call this again and again while nobody is connected."""
+        handle_events()
+
+        # KEEP repeating this. Other laptops forget the announcement when the network service restarts.
+        if time.monotonic() > self._next_time:
+            self._next_time = time.monotonic() + ANNOUNCE_EVERY
+            self._announce()
+
+    def _on_change(self, *_signal):
+        # KEEP this. When the network changes, Avahi often gives this laptop another name, and then the old announcement
+        # leads nowhere.
+        self._next_time = 0
+
+    def _announce(self):
+        bus = _system_bus()
+        if self._entry:
+            with suppress(GLib.Error):
+                call(bus, AVAHI, self._entry, f"{AVAHI}.EntryGroup", "Free")
+        try:
+            self._entry = call(bus, AVAHI, "/", f"{AVAHI}.Server", "EntryGroupNew")[0]
+            service = GLib.Variant("(iiussssqaay)", (ANY, ANY, 0, _unique_name(), SERVICE, "", "", PORT, []))
+            call(bus, AVAHI, self._entry, f"{AVAHI}.EntryGroup", "AddService", service)
+            call(bus, AVAHI, self._entry, f"{AVAHI}.EntryGroup", "Commit")
+        except GLib.Error as error:
+            log("could not announce this laptop on the network:", error.message)
 
 
 def find(laptop, everywhere):
