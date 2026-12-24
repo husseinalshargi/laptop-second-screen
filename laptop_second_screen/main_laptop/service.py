@@ -104,7 +104,7 @@ def _share_once(laptop, link, screen, broken):
         failed = bool(link.problem) or (broke and not link.pictures)
     except (GLib.Error, RuntimeError) as error:
         # KEEP only the text. The error itself holds on to the old video, about 90 MB of graphics memory.
-        reason, failed = str(error), True
+        reason, failed = getattr(error, "message", str(error)), True
 
     # The second laptop only waits for this one when it will be back in a moment
     if STOP.is_set() or reason == ENDED_BY_USER:

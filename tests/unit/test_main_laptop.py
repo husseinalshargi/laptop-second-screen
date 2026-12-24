@@ -162,7 +162,7 @@ class LoopTest(unittest.TestCase):
 
 
 class EndTest(unittest.TestCase):
-    """When the user stops sharing, KDE says so and the pictures break off. When something breaks, only one happens."""
+    """When the user stops sharing, KDE says so. When something breaks, only the pictures break off."""
 
     def ended(self, kde_says_so, pictures_break):
         """Each sign comes after this many looks, or never."""
@@ -187,31 +187,37 @@ class EndTest(unittest.TestCase):
         self.crashed = True
         self.assertRaisesRegex(RuntimeError, "crashed", self.ended, 0, 0)
 
-    def test_both_signs_mean_the_user_in_any_order(self):
+    def test_the_word_of_kde_is_enough(self):
+        """An older PipeWire says nothing when the pictures end."""
         self.assertTrue(self.ended(0, 0))
-        self.assertTrue(self.ended(0, 2))
+        self.assertTrue(self.ended(0, None))
+
+    def test_the_pictures_may_break_off_a_moment_before(self):
         self.assertTrue(self.ended(2, 0))
 
-    def test_one_sign_means_that_something_broke(self):
+    def test_without_it_something_broke(self):
         self.assertRaisesRegex(RuntimeError, "no more pictures", self.ended, None, 0)
-        self.assertRaisesRegex(RuntimeError, "KDE ended", self.ended, 0, None)
 
 
 class ShareTest(unittest.TestCase):
-    """The user stops sharing in KDE in the moment when both connect again."""
+    """The pictures do not even begin. That can have several reasons."""
 
-    def share(self, has_ended):
+    def setUp(self):
+        self.memory = {}
+
+    def share(self, has_ended=False):
         encoder, broken = mock.Mock(kind="h265"), set()
         encoder.name = "Intel chip"
         link = mock.Mock(pictures=0, address="192.168.1.20")
         link.next_message.return_value = {"protocol": 1, "name": "kitchen", "screen": [1920, 1080], "kinds": ["h265"]}
-        screen = mock.Mock(has_ended=lambda: has_ended)
-        with mock.patch.multiple(sharing, start=mock.Mock(side_effect=RuntimeError("no node")), stop=mock.Mock(),
-                                 tell=mock.Mock(), possible_size=lambda size: size,
-                                 _pick_encoder=lambda *_: encoder), \
+        start = mock.Mock(side_effect=RuntimeError("no node"))
+        screen = mock.Mock(has_crashed=lambda: False, has_ended=lambda: has_ended and start.called)
+        with mock.patch.multiple(sharing, start=start, stop=mock.Mock(), tell=mock.Mock(),
+                                 possible_size=lambda size: size, _pick_encoder=lambda *_: encoder), \
              mock.patch.object(sharing.encoders, "capture"):
-            self.assertRaises(PermissionDenied if has_ended else RuntimeError, sharing.share, mock.Mock(), link,
-                              screen, broken)
+            laptop = mock.Mock(recall=lambda name: self.memory.get(name, ""), remember=self.memory.__setitem__)
+            self.assertRaises(PermissionDenied if has_ended else RuntimeError, sharing.share, laptop, link, screen,
+                              broken)
         return broken
 
     def test_a_strange_second_laptop_is_only_a_failure(self):
@@ -222,22 +228,34 @@ class ShareTest(unittest.TestCase):
                  mock.patch("laptop_second_screen.kde.screens.kde_version", lambda: (6, 8)):
                 self.assertRaises((RuntimeError, SetupProblem), sharing.share, laptop, link, mock.Mock(), set())
 
-    def test_that_is_not_the_fault_of_the_encoder(self):
+    def test_an_encoder_that_never_worked_is_out(self):
+        self.assertEqual(self.share(), {"Intel chip"})
+
+    def test_it_is_not_out_when_the_user_stops_sharing_in_this_moment(self):
         self.assertEqual(self.share(has_ended=True), set())
-        self.assertEqual(self.share(has_ended=False), {"Intel chip"})
+
+    def test_the_encoder_from_last_time_gets_a_second_chance(self):
+        """Maybe a part of KDE has crashed. Without the best encoder, small text would be softer from now on."""
+        self.memory["encoder"] = "Intel chip"
+        self.assertEqual(self.share(), set())
+        self.assertEqual(self.share(), {"Intel chip"})
 
 
 class RecordingTest(unittest.TestCase):
     """PipeWire sometimes gives a new recorder no picture and no error."""
 
-    def record(self, *recorders):
-        """Starts one recorder after the other, and returns the one that is good. The good ones have a picture."""
+    def record(self, *recorders, ends_after=math.inf, crashed=False):
+        """Starts one recorder after the other, and returns the one that is good. The good ones have a picture.
+
+        The user stops sharing after this many recorders without a picture.
+        """
         clock, self.stopped = itertools.count(), []
+        screen = mock.Mock(has_crashed=lambda: crashed, has_ended=lambda: len(self.stopped) >= ends_after)
         with mock.patch.multiple(sharing, start=mock.Mock(side_effect=recorders), stop=self.stopped.append,
                                  has_picture=lambda recorder, _: "good" in recorder, problem_with=lambda *_: None,
                                  time=mock.Mock(monotonic=lambda: next(clock))), \
              mock.patch.object(sharing.encoders, "capture"):
-            return sharing._start_recording(mock.Mock(), mock.Mock(), None, None)
+            return sharing._start_recording(mock.Mock(), screen, None, None)
 
     def test_the_second_try_gets_one(self):
         self.assertEqual(self.record("asleep", "good"), "good")
@@ -246,6 +264,12 @@ class RecordingTest(unittest.TestCase):
     def test_it_does_not_try_for_ever(self):
         self.assertRaisesRegex(RuntimeError, "no pictures", self.record, "one", "two", "three")
         self.assertEqual(self.stopped, ["one", "two", "three"])
+
+    def test_a_screen_that_is_gone_is_never_recorded(self):
+        """PipeWire may have given its number to something else, like a screen that another app shares."""
+        self.assertRaises(PermissionDenied, self.record, "good", ends_after=0)
+        self.assertRaises(PermissionDenied, self.record, "asleep", "good", ends_after=1)
+        self.assertRaisesRegex(RuntimeError, "crashed", self.record, "good", crashed=True)
 
 
 class EncoderChoiceTest(unittest.TestCase):

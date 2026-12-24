@@ -76,11 +76,14 @@ def can_encode(encoder):
     return works(encode(encoder, size, 5, caps), bytes(size[0] * size[1] * 4))
 
 
-def capture(encoder, size, fd, node):
+def capture(encoder, size, node):
     """The steps that take pictures of the extra screen from KDE."""
     memory = _chip_memory() if encoder.in_chip else "video/x-raw,format=BGRx"
     return [
-        f"pipewiresrc fd={fd} path={node} do-timestamp=true",
+        # KEEP the straight way to PipeWire. An app can also ask the portal for a connection, but some versions of it
+        # then hang for ever, for example the one of Ubuntu 26.04.
+        # KEEP the wish. Without it, a recorder whose screen is gone gets something else, like the camera.
+        f'pipewiresrc path={node} do-timestamp=true stream-properties="wish,node.dont-fallback=true"',
         # KEEP the exact size. KDE makes the screen as big as we ask here, and it gets this wrong by itself.
         # KEEP max-buffers=1 and drop=true. Only the newest picture matters.
         "appsink name=out sync=false max-buffers=1 drop=true "
