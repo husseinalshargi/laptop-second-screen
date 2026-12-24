@@ -7,6 +7,9 @@ from gi.repository import Gio, GLib
 
 from ..dbus import call, handle_events, wait_for
 
+# These two parts of KDE make the extra screen. It is gone when one of them crashes.
+KDE = "org.kde.KWin", "org.freedesktop.impl.portal.desktop.kde"
+
 PORTAL = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 SCREENCAST = "org.freedesktop.portal.ScreenCast"
@@ -24,19 +27,32 @@ class PermissionDenied(Exception):
 
 
 class ExtraScreen:
-    """An extra KDE screen. It stays until close(), or until the user stops sharing in KDE's tray."""
+    """An extra KDE screen. From open() on, it stays until close(), or until the user stops sharing in KDE's tray."""
 
-    def __init__(self, laptop, bus, link):
+    def __init__(self, laptop, bus):
         self._laptop = laptop
         self._bus = bus
-        self._link = link
-        self._ended = False
-        self.fd = -1
+        self._link = self._session = None
+        self._ended = self._crashed = False
+        self._watching, self._guarding = 0, []
+        self._fd = -1
+        self.size = self.node = None
+
+    def is_open(self):
+        return self._session is not None
+
+    def open(self, size, link):
+        """Creates the screen. After a break in the connection it is still there, and then this does nothing."""
+        if self.is_open() and size == self.size:
+            return
+        self.close()
 
         # Open a session, and notice when the user ends it from KDE's tray icon
-        self._session = self._ask("CreateSession", "(a{sv})", session_handle_token=_token())["session_handle"]
-        self._watching = bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Session", "Closed", self._session,
-                                              None, Gio.DBusSignalFlags.NONE, self._on_closed)
+        self.size, self._link = size, link
+        session = self._ask("CreateSession", "(a{sv})", session_handle_token=_token())["session_handle"]
+        self._session = session
+        self._watching = self._bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Session", "Closed", session,
+                                                    None, Gio.DBusSignalFlags.NONE, self._on_closed)
         try:
             self._start()
         except BaseException:
@@ -59,24 +75,45 @@ class ExtraScreen:
         # KEEP saving this every time. KDE may give a new one at each start, and then the old one stops working.
         self._laptop.remember("permission", answer.get("restore_token", ""))
 
-        # Get the connection that the pictures come from
+        # KEEP this. After a crash, nobody says that the screen is gone, and the last picture would stay for ever.
+        self._guarding = [Gio.bus_watch_name_on_connection(self._bus, name, Gio.BusNameWatcherFlags.NONE, None,
+                                                           self._on_crash) for name in KDE]
+
+    def connect(self):
+        """Returns a new connection to the pictures of this screen. Each recording needs its own."""
+        self._disconnect()
         reply, files = self._bus.call_with_unix_fd_list_sync(
             PORTAL, PATH, SCREENCAST, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (self._session, {})),
             GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 5000, None, None)
-        self.fd = files.get(reply.unpack()[0])
+        self._fd = files.get(reply.unpack()[0])
+        return self._fd
 
     def has_ended(self):
-        """True when the user has stopped sharing."""
+        """True when the user has stopped sharing in KDE."""
         handle_events()
-        return self._ended
+        return self._ended and not self._crashed
+
+    def has_crashed(self):
+        """True when the screen is gone because a part of KDE is gone."""
+        handle_events()
+        return self._crashed
 
     def close(self):
+        self._disconnect()
+        if not self.is_open():
+            return
         self._bus.signal_unsubscribe(self._watching)
+        for guard in self._guarding:
+            Gio.bus_unwatch_name(guard)
         if not self._ended:
             self._close(self._session, "org.freedesktop.portal.Session")
-        if self.fd >= 0:
-            os.close(self.fd)
-            self.fd = -1
+        self._session, self._guarding = None, []
+        self._ended = self._crashed = False
+
+    def _disconnect(self):
+        if self._fd >= 0:
+            os.close(self._fd)
+            self._fd = -1
 
     def _ask(self, method, signature, *arguments, seconds=20, **options):
         """Asks the portal for one thing and returns the answer, which comes later as a signal."""
@@ -130,6 +167,9 @@ class ExtraScreen:
 
     def _on_closed(self, *_signal):
         self._ended = True
+
+    def _on_crash(self, *_name):
+        self._crashed = True
 
 
 def _token():

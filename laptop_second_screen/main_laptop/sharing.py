@@ -1,61 +1,89 @@
-"""One connection on the main laptop: creates the extra screen and sends its picture until something ends it."""
+"""One connection on the main laptop: opens the extra screen and sends its picture until something ends it."""
 import socket
+import time
 
 from gi.repository import GLib
 
-from .. import STOP, log
+from .. import NEW_SETTINGS, STOP, log
 from ..dbus import wait_for
 from ..kde.screens import possible_size
 from ..network.link import PICTURE, PROTOCOL, SILENCE
 from ..settings import SetupProblem
 from ..status import ASKING, ON, tell
 from ..video import encoders
-from ..video.pipeline import H264, Gst, problem_with, start, stop
-from .extra_screen import ExtraScreen
+from ..video.pipeline import FULL_COLOUR, H264, H265, Gst, has_picture, problem_with, start, stop
+from .extra_screen import PermissionDenied
 
 STOPPED = "stopped"
+CHANGED = "the settings have changed"
 ENDED_BY_USER = "the user stopped sharing in KDE"
 
 
-def share(laptop, link, bus, broken):
-    """Shares an extra screen until something ends it, and returns the reason.
+def share(laptop, link, screen, broken):
+    """Shares the extra screen until something ends it, and returns the reason. The screen itself stays open.
 
     `broken` has the names of the encoders that never worked. This adds to it.
     """
+    NEW_SETTINGS.clear()
+
     # The second laptop tells its version, its screen size and the kinds of video it can show
     hello = link.next_message(SILENCE)
     if hello.get("protocol") != PROTOCOL:
         raise RuntimeError("Both laptops need the same version of the app.")
     laptop.remember("address", link.address)
-    laptop.meet(hello["name"])
-    size = possible_size(hello["screen"])
-    encoder = _pick_encoder(laptop, link, hello["kinds"], broken)
+    laptop.meet(hello.get("name"))
+    size = possible_size(hello.get("screen"))
+    able = hello.get("kinds")
+    kinds = [kind for kind in (FULL_COLOUR, H265, H264) if isinstance(able, list) and kind in able]
+    encoder = _pick_encoder(laptop, link, kinds, broken)
 
     # KDE asks for permission here the first time
     if not laptop.recall("permission"):
         tell(ASKING)
-    screen = ExtraScreen(laptop, bus, link)
+    screen.open(size, link)
     recorder = maker = None
     try:
         # Tell the second laptop what is coming, and wait until it is ready
         link.send({"kind": encoder.kind, "name": socket.gethostname()})
         link.next_message(10)
 
-        recorder = start(encoders.capture(encoder, size, screen.fd, screen.node))
+        recorder = _start_recording(link, screen, encoder, size)
         maker = start(encoders.encode(encoder, size, laptop.settings()["max_mbit"]))
-        log(f"second screen is on: {hello['name']} at {link.address}, {size[0]}x{size[1]}, {encoder.name}")
+        log(f"second screen is on: {laptop.settings()['name']} at {link.address}, {size[0]}x{size[1]}, {encoder.name}")
         tell(ON, f"{size[0]} x {size[1]}, {encoder.name}")
         return _send_pictures(link, screen, recorder, maker, encoder, size)
     except (GLib.Error, RuntimeError):
-        # It never worked with this encoder, so use the next one on the list from now on
         if not link.pictures:
+            # Maybe the user has stopped it in KDE in this moment
+            if screen.has_ended():
+                raise PermissionDenied from None
+
+            # It never worked with this encoder, so use the next one on the list from now on
             broken.add(encoder.name)
         raise
     finally:
         if link.pictures:
             laptop.remember("encoder", encoder.name)
         stop(recorder, maker)
-        screen.close()
+
+
+def _start_recording(link, screen, encoder, size):
+    """Returns a recorder that has its first picture already.
+
+    KEEP the second try. A few seconds after a break, PipeWire puts the extra screen to sleep. A recorder that starts in
+    exactly this moment never gets a picture, and nobody tells it.
+    """
+    for _ in range(3):
+        link.beat()
+        recorder = start(encoders.capture(encoder, size, screen.connect(), screen.node))
+        end = time.monotonic() + 2
+        while time.monotonic() < end and not STOP.is_set():
+            if has_picture(recorder, "out"):
+                return recorder
+            time.sleep(0.01)
+        problem = problem_with(recorder)
+        stop(recorder)
+    raise RuntimeError(problem or "KDE sends no pictures")
 
 
 def _pick_encoder(laptop, link, kinds, broken):
@@ -78,6 +106,8 @@ def _send_pictures(link, screen, recorder, maker, encoder, size):
         link.beat()
         if _ended_by_user(screen, recorder, maker):
             return ENDED_BY_USER
+        if NEW_SETTINGS.is_set():
+            return CHANGED
         if not link.has_room(0.2):
             continue
 
@@ -103,6 +133,8 @@ def _send_pictures(link, screen, recorder, maker, encoder, size):
 
 def _ended_by_user(screen, recorder, maker):
     """True when the user stopped sharing in KDE. Raises RuntimeError when something broke."""
+    if screen.has_crashed():
+        raise RuntimeError("a part of KDE has crashed")
     ended, problem = screen.has_ended(), problem_with(recorder, maker)
     if not ended and not problem:
         return False
@@ -115,6 +147,6 @@ def _ended_by_user(screen, recorder, maker):
         problem = problem or problem_with(recorder, maker)
         return ended and problem
 
-    if wait_for(both, 1):
+    if wait_for(both, 1) and not screen.has_crashed():
         return True
     raise RuntimeError(problem or "KDE ended the extra screen")

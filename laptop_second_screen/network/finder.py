@@ -8,7 +8,7 @@ from functools import cache
 
 from gi.repository import Gio, GLib
 
-from .. import log
+from .. import STOP, log
 from ..dbus import call, wait_for
 from .link import Link
 
@@ -75,6 +75,9 @@ def find(laptop, everywhere):
 
 def connect(address, key):
     """A connection to the second laptop at this address, or None."""
+    # KEEP this. Many addresses that do not answer would take longer than systemd waits for the end of the service.
+    if STOP.is_set():
+        return None
     try:
         sock = socket.create_connection((address, PORT), timeout=1.5)
     except OSError:
@@ -130,6 +133,8 @@ def _announced():
 
     # An old announcement may not answer anymore. The others still count.
     for announcement in found:
+        if STOP.is_set():
+            return []
         with suppress(GLib.Error, OSError):
             laptops.append((announcement[2], _address_of(bus, announcement)))
     return sorted(set(laptops), key=lambda laptop: ":" in laptop[1])
@@ -139,7 +144,7 @@ def _address_of(bus, announcement):
     """Turns one announcement into an address."""
     card, protocol, name, kind, domain = announcement
     question = GLib.Variant("(iisssiu)", (card, protocol, name, kind, domain, protocol, 0))
-    address = call(bus, AVAHI, "/", f"{AVAHI}.Server", "ResolveService", question)[7]
+    address = call(bus, AVAHI, "/", f"{AVAHI}.Server", "ResolveService", question, timeout=1000)[7]
 
     # A local IPv6 address only works together with the name of its network card
     if ":" in address and ipaddress.ip_address(address).is_link_local:
