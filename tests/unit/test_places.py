@@ -53,7 +53,7 @@ class PlaceTest(unittest.TestCase):
         """Puts the first laptop on the first side, and so on. Returns true when something was moved."""
         before = len(desktop.orders)
         with mock.patch.object(screens, "_kscreen", desktop):
-            self.done = screens.arrange({Laptop(number).id: side for number, side in enumerate(sides, 1)})
+            self.done = screens.arrange({Laptop(number).id: side for number, side in enumerate(sides, 1) if side})
         return len(desktop.orders) > before
 
     def test_left_of_one_screen(self):
@@ -68,6 +68,17 @@ class PlaceTest(unittest.TestCase):
         self.arrange(desktop, "right")
         self.assertEqual(desktop.places(), {1: (0, 0), 3: (1920, 0), 2: (4480, 0)})
         self.assertEqual(desktop.in_line(), [3, 1, 2])
+
+    def test_a_new_monitor_behind_an_extra_screen_leaves_no_hole(self):
+        """KDE puts every new screen on the right of all the others."""
+        desktop = Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920), screen(3, "HDMI-1", 3840, 2560))
+        self.arrange(desktop, "right")
+        self.assertEqual(desktop.places(), {1: (0, 0), 3: (1920, 0), 2: (4480, 0)})
+
+        desktop = Desktop(screen(1, "eDP-1", 1920, priority=1), screen(2, FIRST, 0), screen(3, SECOND, 3840),
+                          screen(4, "HDMI-1", 5760))
+        self.arrange(desktop, "left", "right")
+        self.assertEqual(desktop.places(), {2: (0, 0), 1: (1920, 0), 4: (3840, 0), 3: (5760, 0)})
 
     def test_the_first_laptop_on_a_side_is_the_nearest(self):
         desktop = Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920, 1280), screen(3, SECOND, 3840),
@@ -93,6 +104,33 @@ class PlaceTest(unittest.TestCase):
         self.assertTrue(self.arrange(Desktop(*both), "right", "right"))
         self.assertTrue(self.arrange(Desktop(*both[:2], screen(3, SECOND, 3840, 1280)), "right", "right"))
 
+    def test_two_laptops_that_take_turns(self):
+        """For KDE they are the same screen, so each one comes up where the other one was."""
+        def alone(name, x):
+            return Desktop(screen(1, "eDP-1", 1920 - x, priority=1), screen(2, name, x))
+
+        self.assertTrue(self.arrange(alone(FIRST, 1920), "left"))
+        self.assertTrue(self.arrange(alone(SECOND, 0), None, "right"))
+        desktop = alone(FIRST, 1920)
+        self.arrange(desktop, "left")
+        self.assertEqual(desktop.places(), {2: (0, 0), 1: (1920, 0)})
+
+        # As long as nobody else comes, KDE remembers it, also what the user has changed there
+        self.assertFalse(self.arrange(alone(FIRST, 0), "left"))
+
+    def test_two_laptops_that_were_on_together_take_turns(self):
+        """From then on, KDE knows them apart and remembers the place of each one, also what the user has changed."""
+        def alone(name, down=0):
+            extra = screen(2, name, 1920)
+            extra["pos"]["y"] = down
+            return Desktop(screen(1, "eDP-1", 0, priority=1), extra)
+
+        self.arrange(Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920), screen(3, SECOND, 3840)),
+                     "right", "right")
+        self.arrange(alone(FIRST), "right")
+        self.arrange(alone(SECOND), None, "right")
+        self.assertFalse(self.arrange(alone(FIRST, down=300), "right"))
+
     def test_kde_needs_a_moment_to_add_or_remove_a_screen(self):
         both = screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920), screen(3, SECOND, 3840)
         for now, sides in ((both, ["left"]), (both[:2], ["left", "left"]), ([], ["left"])):
@@ -102,10 +140,14 @@ class PlaceTest(unittest.TestCase):
         self.assertTrue(self.done)
 
     def test_when_kde_refuses_the_next_time_tries_again(self):
-        stubborn = mock.Mock(return_value=json.dumps({"outputs": [screen(1, "eDP-1", 0), screen(2, FIRST, 1920)]}))
+        both = screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920)
+        self.arrange(Desktop(*both), "left")
+
+        # Somebody pulls out a cable in the same moment, for example, so nobody knows what KDE has kept
+        stubborn = mock.Mock(return_value=json.dumps({"outputs": both}))
         with mock.patch.object(screens, "_kscreen", stubborn):
-            screens.arrange({Laptop(1).id: "left"})
-        self.assertEqual(self.memory, {})
+            screens.arrange({Laptop(1).id: "right"})
+        self.assertTrue(self.arrange(Desktop(*both), "left"))
 
     def test_with_a_wide_screen_above_the_mouse_can_still_cross_over(self):
         above = {**screen(3, "HDMI-1", 0, 3440, priority=1), "pos": {"x": 0, "y": 0}}
@@ -113,6 +155,17 @@ class PlaceTest(unittest.TestCase):
         desktop = Desktop(above, below, screen(2, FIRST, 0))
         self.arrange(desktop, "right")
         self.assertEqual(desktop.places()[2], (3440, 0))
+
+    def test_another_scale_leaves_no_hole(self):
+        """KDE keeps the old place of the extra screen. The main screen now ends before that, or reaches into it."""
+        def at(scale):
+            return Desktop(screen(1, "eDP-1", 0, scale=scale, priority=1), screen(2, FIRST, 1920))
+
+        self.arrange(at(1), "right")
+        self.assertFalse(self.arrange(at(1), "right"))
+        desktop = at(1.5)
+        self.arrange(desktop, "right")
+        self.assertEqual(desktop.places()[2], (1280, 0))
 
     def test_scaled_screens_count_with_the_size_that_kde_uses(self):
         desktop = Desktop(screen(1, "eDP-1", 0, 2880, scale=1.5, priority=1), screen(2, FIRST, 0))

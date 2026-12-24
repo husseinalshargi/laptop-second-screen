@@ -77,8 +77,9 @@ Item {
         });
     }
 
-    // KDE has another layout for every set of screens. So look at the places again when somebody plugs in a monitor.
-    readonly property int screens: Qt.application.screens.length
+    // KDE has another layout for every set of screens. So look at the places again when somebody plugs in a monitor,
+    // and when a screen gets another size or scale, because that leaves a hole beside it.
+    readonly property string screens: Array.from(Qt.application.screens, it => `${it.width}x${it.height}`).join()
     onScreensChanged: if (there) ask("Arrange")
 
     // The app does not run all the time, for example when it does not start with the desktop
