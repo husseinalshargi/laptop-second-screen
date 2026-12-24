@@ -1,4 +1,4 @@
-// The desk with this laptop and all the others. What stands there depends on the situation.
+// The desk of one mode, with this laptop and the others. What stands there depends on the situation.
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
@@ -8,7 +8,7 @@ Item {
 
     required property Service service
 
-    // This laptop either shares its screen or receives one. The desk only shows the laptops for that.
+    // Here this laptop either shares its screen or receives one. The desk only shows the laptops for that.
     required property bool receiving
     readonly property var mine: {
         service.seen; // KEEP this line. It lets this run again with every change.
