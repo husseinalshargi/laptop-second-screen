@@ -26,8 +26,9 @@ It appears by itself when both laptops are on.
 
 ## Install
 
-You need two laptops in the same network, both with KDE Plasma 6.3 or newer and Wayland. Arch, CachyOS, Manjaro, Debian 13,
-Kubuntu 26.04, Fedora 43 and openSUSE Tumbleweed have that. AMD chips and ARM laptops are experimental.
+You need two laptops in the same network, both with KDE Plasma 6.3 or newer, Wayland and Python 3.13 or newer. Arch, CachyOS,
+Manjaro, Debian 13, Kubuntu 26.04, Fedora 44 and openSUSE Tumbleweed have that. KDE neon still has an older Python. AMD chips
+and ARM laptops are experimental.
 
 **1. [Download the app](https://github.com/husseinalshargi/laptop-second-screen/releases/latest/download/Laptop-Second-Screen-x86_64.AppImage) on both
 laptops and open it.** KDE asks once if it may run. Then the app installs what is missing and shows its window.
@@ -119,9 +120,29 @@ them helps. Or turn on the hotspot of the main laptop in KDE's network menu, and
 - Before version 6.8, KDE makes every extra screen 1920x1080. A second laptop with another screen has to scale that.
 - A second laptop that cannot show H.265 gets normal video colours. Small coloured text is a bit softer then.
 
+**The second laptop is locked or dark when the picture comes**
+
+KDE locks a laptop that nobody uses. The app turns its screen on, but it cannot type your password. You can turn the lock
+off in KDE's settings under Screen Locking.
+
+**Others can read my notifications when I share my screen in a call**
+
+KDE hides them for every shared screen or for none. It takes the second screen for a shared one and would hide them all day,
+so the app turns that off. Turn on Do Not Disturb before a call.
+
 **KDE asks for permission every time**
 
 The tick at the bottom of its question was off. Leave it on the next time.
+
+**KDE asks again and again, but no screen comes**
+
+Before version 6.8, KDE never turns the second screen on again after somebody turned it off in KDE's display settings or with
+<kbd>Meta</kbd> + <kbd>P</kbd>. Run this, and then sign out and in. It waits until KDE has ended, and then it makes KDE forget
+that. Other monitors that you have turned off are on again after it, too.
+
+```bash
+systemd-run --user sh -c "pidwait -u $USER -x kwin_wayland; sed -i '/\"lidClosed\": true/,/]/! s/\"enabled\": false/\"enabled\": true/' ~/.config/kwinoutputconfig.json"
+```
 
 **Something else**
 
