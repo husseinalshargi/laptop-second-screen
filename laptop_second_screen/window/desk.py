@@ -44,6 +44,7 @@ class Desk:
         before, self._known = self._known, _known()
         for number in self._known - before:
             services.choose(Laptop(number).role())
+            _replace_older(Laptop(number))
         return {
             "page": self._page(),
             "code": self._code,
@@ -132,6 +133,15 @@ def _pair(code, role, **settings):
     laptop.save_key(pairing.key_from(code))
     laptop.save(role=role, **settings)
     services.add(laptop)
+
+
+def _replace_older(laptop):
+    """The same laptop was maybe here before with another code. That one is worth nothing anymore, so take its place."""
+    name = laptop.recall("announced")
+    for older in all_laptops():
+        if name and older.number != laptop.number and older.recall("announced") == name:
+            laptop.save(side=_settings(older)["side"])
+            services.delete(older)
 
 
 def _known():

@@ -6,7 +6,7 @@ import threading
 from gi.repository import Gio, GLib
 
 from .. import APP_ID, log
-from ..dbus import call, session_bus
+from ..dbus import call, notify, session_bus
 from .desk import Desk
 
 # KEEP all arguments texts. The older versions of KDE that we support have no reliable way to send numbers.
@@ -73,6 +73,7 @@ class Service:
         except Exception as problem:  # KEEP this so wide. Without an answer, the window would wait for ever.
             log(f"{method} did not work: {problem!r}")
             invocation.return_dbus_error(f"{APP_ID}.Problem", str(problem))
+            notify("That did not work", str(problem))
         self._look()
 
     def _answer_when_new(self, seen, invocation):

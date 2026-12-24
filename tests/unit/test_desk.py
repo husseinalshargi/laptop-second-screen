@@ -54,6 +54,24 @@ class DeskTest(unittest.TestCase):
         self.computer.said[Laptop(1).service] = "waiting: "
         self.assertEqual(self.shown(), [("kitchen", "waiting", "Not here at the moment")])
 
+    def test_the_same_laptop_with_a_new_code_takes_the_place_of_the_old_one(self):
+        """Its user has removed the app there, for example. The old code is worth nothing then."""
+        def pair(name, announced):
+            self.desk.add()
+            laptop = all_laptops()[-1]
+            laptop.remember("announced", announced)
+            laptop.meet(name)
+            return self.desk.look()["laptops"]
+
+        pair("kitchen", "kitchen 1a2b")
+        self.desk.move("1", "left")
+        pair("attic", "attic 3c4d")
+        found = pair("kitchen", "kitchen 1a2b")
+        self.assertEqual([(it["name"], it["side"]) for it in found], [("attic", "right"), ("kitchen", "left")])
+
+        # Two different laptops may have the same name
+        self.assertEqual(len(pair("kitchen", "kitchen 5e6f")), 3)
+
     def test_cancel_and_a_restart_leave_no_half_laptop_behind(self):
         for end in (self.desk.cancel, desk.Desk):
             with self.subTest(end):
@@ -253,10 +271,12 @@ class ServiceTest(unittest.TestCase):
         call = self.ask("Join", "K7QM")
         self.assertIn("12 letters", call.return_value.call_args[0][0].unpack()[0])
 
-    def test_a_problem_does_not_end_the_service(self):
-        with mock.patch.object(self.service._desk, "add", side_effect=OSError("disk is full")):
+    def test_a_problem_does_not_end_the_service_and_the_user_hears_about_it(self):
+        with mock.patch.object(self.service._desk, "add", side_effect=OSError("disk is full")), \
+             mock.patch.object(service, "notify") as notify:
             call = self.ask("Add")
         self.assertIn("disk is full", call.return_dbus_error.call_args[0][1])
+        self.assertIn("disk is full", notify.call_args[0][1])
 
 
 if __name__ == "__main__":
