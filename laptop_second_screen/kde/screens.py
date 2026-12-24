@@ -11,6 +11,7 @@ from ..files import recall, remember
 
 # KDE puts the ID of the laptop at the end of the name of its extra screen
 EXTRA = re.compile(rf"{re.escape(APP_ID)}\.Laptop\d+$")
+NUMBER = re.compile(r"\.Laptop\d+\b")
 
 
 def own_size():
@@ -41,7 +42,7 @@ def arrange(sides):
     """Puts the extra screens on their sides. `sides` has "left" or "right" for the ID of each laptop with a screen now.
 
     KDE remembers the places for every set of screens, also when the user changes them. So call this whenever a screen
-    has come or gone, and it only moves something when a set is new, or when a side or a size has changed.
+    has come, gone or changed its size. It only moves something for a new set, a new side or a new size.
     Returns False when it has to be called again, because KDE needs a moment to add or to remove a screen.
     """
     screens = _screens()
@@ -53,7 +54,13 @@ def arrange(sides):
 
     known = json.loads(recall("arranged") or "{}")
     names = " ".join(sorted(screen["name"] for screen in screens))
-    wanted = " | ".join(" ".join(f"{screen['name']} {_size(screen)}" for screen in side) for side in (left, right))
+
+    # KEEP this. As long as no two extra screens were there together, KDE takes all of them for the same one, and each
+    # one comes up where the last one was.
+    if all(len(NUMBER.findall(key)) < 2 for key in (names, *known)):
+        names = NUMBER.sub("", names)
+    wanted = " | ".join(" ".join(f"{screen['name']} {_size(screen)}" for screen in part)
+                        for part in (left, sorted(own, key=lambda screen: screen["name"]), right))
     if known.get(names) == wanted or not own:
         return True
 
@@ -64,9 +71,15 @@ def arrange(sides):
     for screen in reversed(left):
         places.append((screen, edge, first["pos"]["y"]))
         edge += _width(screen)
-    shift = edge - _left_edge(first)
-    places += [(screen, _left_edge(screen) + shift, screen["pos"]["y"]) for screen in own]
-    edge = _right_edge(last) + shift
+
+    # The own screens move together. KDE puts a new monitor behind an extra screen, and that would leave a hole here.
+    reach = _left_edge(first)
+    shift = edge - reach
+    for screen in sorted(own, key=_left_edge):
+        shift -= max(0, _left_edge(screen) - reach)
+        reach = max(reach, _right_edge(screen))
+        places.append((screen, _left_edge(screen) + shift, screen["pos"]["y"]))
+    edge = reach + shift
     for screen in right:
         places.append((screen, edge, last["pos"]["y"]))
         edge += _width(screen)
@@ -80,10 +93,13 @@ def arrange(sides):
     time.sleep(1)
     now = {screen["name"]: _left_edge(screen) for screen in _screens()}
     if all(abs(now.get(screen["name"], math.inf) - x) < 2 for screen, x, _y in places):
-        remember("arranged", json.dumps({**known, names: wanted}))
+        known[names] = wanted
         log("put the extra screens on their sides")
     else:
+        # Nobody knows what KDE has kept, so look at this set again the next time
+        known.pop(names, None)
         log("the extra screens could not be moved")
+    remember("arranged", json.dumps(known))
     return True
 
 
@@ -100,7 +116,7 @@ def _screens():
 
 
 def _size(screen):
-    return f"{screen['size']['width']}x{screen['size']['height']}"
+    return f"{screen['size']['width']}x{screen['size']['height']}/{screen.get('scale', 1)}"
 
 
 def _left_edge(screen):
