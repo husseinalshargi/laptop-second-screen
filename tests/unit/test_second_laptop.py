@@ -1,0 +1,186 @@
+"""When the second laptop shows the picture, when it waits, and when it gives up."""
+import unittest
+from unittest import mock
+
+from gi.repository import GLib
+
+from laptop_second_screen.second_laptop import picture, service, showing
+from laptop_second_screen.settings import SetupProblem
+from laptop_second_screen.status import BREAK, FOUND, WAITING
+
+
+class LoopTest(unittest.TestCase):
+    """Runs the real loop. Each story says what one visit of the main laptop does."""
+
+    def setUp(self):
+        self.now, self.told, self.stories = 1000.0, [], []
+        self.stop = mock.Mock(is_set=lambda: not self.stories)
+        self.picture = mock.Mock()
+        patches = {"STOP": self.stop, "log": mock.Mock(), "tell": lambda *words: self.told.append(words),
+                   "session_bus": mock.Mock(), "announce": mock.Mock(return_value="/new"), "show": self.show,
+                   "Picture": lambda bus: self.picture, "Door": lambda laptop: mock.Mock(next_guest=self.next_guest),
+                   "decoders": mock.Mock(find_working=lambda: {"h264": "decoder"}), "pipeline": mock.Mock(),
+                   "time": mock.Mock(monotonic=lambda: self.now)}
+        patch = mock.patch.multiple(service, **patches)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def next_guest(self, seconds):
+        """Nobody comes for a story that is a number. Then only this much time goes by."""
+        if isinstance(self.stories[0], int):
+            self.now += self.stories.pop(0)
+            return None
+        self.link = mock.Mock(goodbye=False, pictures=3)
+        return self.link
+
+    def show(self, *_words):
+        story = self.stories.pop(0)
+        if isinstance(story, Exception):
+            raise story
+        if story == "goodbye":
+            self.link.goodbye = True
+            raise ConnectionError("it was turned off on the other laptop")
+        return story
+
+    def run_loop(self, *stories):
+        self.stories = [*stories, 1]
+        service.run(mock.Mock())
+
+    def test_after_a_break_the_last_picture_stays(self):
+        self.run_loop(ConnectionError("the network is gone"))
+        self.assertTrue(self.picture.wait.called)
+        self.assertEqual(self.told, [(WAITING,), (WAITING, FOUND), (WAITING, BREAK)])
+
+    def test_after_a_goodbye_it_goes_at_once(self):
+        self.run_loop("goodbye")
+        self.assertFalse(self.picture.wait.called)
+        self.assertEqual(self.told[-1], (WAITING, ""))
+
+    def test_the_main_laptop_hears_why_the_picture_cannot_be_shown(self):
+        self.run_loop(RuntimeError("the video ended"))
+        self.link.leave.assert_called_with("the video ended")
+        self.assertFalse(self.picture.wait.called)
+
+    def test_a_problem_with_the_desktop_is_not_the_end(self):
+        self.run_loop(GLib.Error("KDE is starting again"), "stopped")
+        self.assertEqual(self.stories, [])
+
+    def test_the_network_hears_about_this_laptop_again_and_again(self):
+        self.run_loop(30, 40, 30, 40)
+        self.assertEqual([call.args for call in service.announce.mock_calls], [(None,), ("/new",), ("/new",)])
+
+    def test_a_laptop_that_cannot_show_video_says_so(self):
+        service.decoders.find_working = lambda: {}
+        self.assertRaisesRegex(SetupProblem, "cannot show", self.run_loop)
+
+    def test_a_port_that_is_in_use_is_explained(self):
+        """Another user of this laptop is signed in too, and has the same app.
+
+        A SetupProblem would be the end. After any other error, systemd tries it again until that user is gone.
+        """
+        with mock.patch.object(service, "Door", side_effect=OSError(98, "Address already in use")):
+            self.assertRaisesRegex(RuntimeError, "another user", self.run_loop)
+
+
+class PictureTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.problem = 1000.0, None
+        patch = mock.patch.multiple(
+            picture, log=mock.Mock(), tell=mock.DEFAULT, stop=mock.DEFAULT, call=mock.Mock(return_value=(7,)),
+            problem_with=lambda player: self.problem, time=mock.Mock(monotonic=lambda: self.now),
+            screens=mock.DEFAULT)
+        self.mocks = patch.start()
+        self.addCleanup(patch.stop)
+        self.picture = picture.Picture(mock.Mock())
+
+    def is_there(self):
+        self.picture.look_after()
+        return self.picture.comes_from("player")
+
+    def test_it_stays_for_a_while_after_a_break(self):
+        self.picture.take("player")
+        self.picture.wait()
+        self.now += picture.PATIENCE - 1
+        self.assertTrue(self.is_there())
+
+        # A main laptop that comes and goes without a picture does not make it stay longer
+        self.picture.wait()
+        self.now += 2
+        self.assertFalse(self.is_there())
+        self.mocks["tell"].assert_called_once_with(WAITING)
+
+    def test_a_new_picture_ends_the_waiting(self):
+        self.picture.take("old player")
+        self.picture.wait()
+        self.picture.take("player")
+        self.mocks["stop"].assert_called_with("old player")
+        self.now += 1000
+        self.assertTrue(self.is_there())
+
+    def test_the_user_can_close_it_while_it_waits(self):
+        self.picture.take("player")
+        self.picture.wait()
+        self.problem = "Output window was closed"
+        self.assertFalse(self.is_there())
+
+    def test_a_dark_laptop_wakes_up_like_a_monitor(self):
+        """Without a picture for some minutes, KDE has switched its screen off."""
+        self.picture.take("player")
+
+        # After a short break it never was dark. And the user may switch it off while the picture is there.
+        self.picture.wait()
+        self.picture.take("another player")
+        self.mocks["screens"].turn_on.assert_called_once()
+
+    def test_the_laptop_only_stays_awake_for_a_picture(self):
+        asked = lambda: [call.args[4] for call in picture.call.mock_calls]  # noqa: E731
+        self.picture.take("player")
+        self.picture.take("another player")
+        self.assertEqual(asked(), ["Inhibit"])
+        self.picture.close()
+        self.picture.close()
+        self.assertEqual(asked(), ["Inhibit", "UnInhibit"])
+
+
+class ShowTest(unittest.TestCase):
+    """The first words between both laptops, and a kind of video that breaks."""
+
+    def setUp(self):
+        self.able = {"h265": "decoder", "h264": "decoder"}
+        self.link = mock.Mock(next_message=mock.Mock(return_value={"kind": "h265", "name": "study"}))
+        patch = mock.patch.multiple(
+            showing, start=mock.DEFAULT, stop=mock.DEFAULT, decoders=mock.DEFAULT, _watch=mock.DEFAULT,
+            changes=mock.Mock(has_desktop=lambda: True), own_screen=lambda: ("eDP-1", [1366, 768]),
+            time=mock.Mock(monotonic=lambda: self.now))
+        self.now, self.mocks = 1000.0, patch.start()
+        self.addCleanup(patch.stop)
+
+    def show(self):
+        return showing.show(mock.Mock(), self.link, mock.Mock(), self.able, mock.Mock())
+
+    def break_after(self, seconds):
+        def broken(*_words):
+            self.now += seconds
+            raise RuntimeError("the decoder has a problem")
+        self.mocks["_watch"].side_effect = broken
+        self.assertRaises(RuntimeError, self.show)
+
+    def test_it_tells_what_this_laptop_has(self):
+        self.show()
+        hello = self.link.send.mock_calls[0].args[0]
+        self.assertEqual((hello["screen"], hello["kinds"]), ([1366, 768], ["h265", "h264"]))
+
+        # With a monitor beside it, KDE would take the screen where the mouse is, and maybe that one has another size
+        self.mocks["decoders"].show.assert_called_with("decoder", "eDP-1")
+
+    def test_a_kind_that_breaks_at_once_is_not_offered_again(self):
+        self.break_after(1)
+        self.assertEqual(list(self.able), ["h264"])
+
+    def test_a_kind_that_has_worked_is_still_good(self):
+        self.break_after(60)
+        self.assertEqual(list(self.able), ["h265", "h264"])
+
+
+if __name__ == "__main__":
+    unittest.main()

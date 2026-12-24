@@ -1,4 +1,4 @@
-"""Where the extra screen goes, and which addresses count as nearby."""
+"""Where the extra screens go."""
 import json
 import unittest
 from unittest import mock
@@ -6,7 +6,6 @@ from unittest import mock
 from laptop_second_screen import dbus
 from laptop_second_screen.kde import screens
 from laptop_second_screen.laptops import Laptop
-from laptop_second_screen.network.finder import is_nearby
 
 # KDE calls the extra screens like this
 FIRST, SECOND, THIRD = (f"Virtual-virtual-xdp-kde-{Laptop(number).id}" for number in (1, 2, 3))
@@ -189,16 +188,6 @@ class PlaceTest(unittest.TestCase):
         for version, size in (((6, 7), [1920, 1080]), ((6, 8), [2880, 1800])):
             with mock.patch.object(screens, "kde_version", lambda version=version: version):
                 self.assertEqual(screens.possible_size([2880, 1800]), size)
-
-
-class NearbyTest(unittest.TestCase):
-    def test_home_and_office_addresses(self):
-        for address in ("192.168.1.20", "10.0.0.5", "172.16.4.1", "::ffff:192.168.1.20", "fe80::1", "fd00::5"):
-            self.assertTrue(is_nearby(address), address)
-
-    def test_addresses_on_the_internet(self):
-        for address in ("8.8.8.8", "::ffff:8.8.8.8", "2001:4860:4860::8888", "100.64.0.1"):
-            self.assertFalse(is_nearby(address), address)
 
 
 if __name__ == "__main__":

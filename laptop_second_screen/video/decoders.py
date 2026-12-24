@@ -2,7 +2,7 @@
 import os
 from collections import namedtuple
 
-from .pipeline import FULL_COLOUR, H264, H265, works
+from .pipeline import FULL_COLOUR, H264, H265, Gst, works
 
 SAMPLES = f"{os.path.dirname(os.path.abspath(__file__))}/samples"
 
@@ -37,8 +37,10 @@ def find_working():
     return {}
 
 
-def show(decoder):
-    """The steps that show the video in a full screen window."""
+def show(decoder, screen):
+    """The steps that show the video in a full screen window on this screen."""
+    # Before version 1.28, GStreamer cannot choose the screen. KDE then takes the one where the mouse is.
+    place = f'fullscreen-output="{screen}"' if screen and Gst.version() >= (1, 28) else ""
     return [
         # KEEP block=true. If the decoder gets stuck, receiving stops too, and both laptops connect again.
         # KEEP max-buffers=1. More waiting pictures only make the screen late.
@@ -49,7 +51,7 @@ def show(decoder):
         "queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream",
         decoder.convert,
         # KEEP sync=false, so every picture is shown right away
-        "waylandsink name=screen fullscreen=true sync=false",
+        f"waylandsink name=screen fullscreen=true sync=false {place}",
     ]
 
 

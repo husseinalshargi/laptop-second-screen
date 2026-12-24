@@ -9,7 +9,7 @@ from .. import APP_ID, STOP, log
 from ..dbus import call, handle_events
 from ..files import recall
 from ..kde import changes
-from ..kde.screens import own_size
+from ..kde.screens import own_screen
 from ..network.link import EARLY, PROTOCOL
 from ..status import ON, tell
 from ..video import decoders
@@ -29,7 +29,8 @@ def show(laptop, link, bus, able, picture):
 
     # Tell the main laptop what we have. It answers with the kind of video it picked.
     # That can take long, because KDE may first ask its user for permission.
-    link.send({"protocol": PROTOCOL, "name": socket.gethostname(), "screen": own_size(), "kinds": list(able)})
+    screen, size = own_screen()
+    link.send({"protocol": PROTOCOL, "name": socket.gethostname(), "screen": size, "kinds": list(able)})
     # Version 0.1 does not tell its name.
     answer = link.next_message(meanwhile=picture.look_after)
     kind = answer["kind"]
@@ -38,7 +39,7 @@ def show(laptop, link, bus, able, picture):
     player, started = None, time.monotonic()
     try:
         # Every picture that arrives goes straight into the player
-        player = start(decoders.show(able[kind]))
+        player = start(decoders.show(able[kind], screen))
         entrance = player.get_by_name("in")
         link.on_picture = lambda data: entrance.push_buffer(Gst.Buffer.new_wrapped(data))
 

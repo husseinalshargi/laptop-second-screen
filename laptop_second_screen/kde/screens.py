@@ -14,14 +14,19 @@ EXTRA = re.compile(rf"{re.escape(APP_ID)}\.Laptop\d+$")
 NUMBER = re.compile(r"\.Laptop\d+\b")
 
 
-def own_size():
-    """The size of this laptop's main screen in pixels."""
+def own_screen():
+    """The name of this laptop's main screen, and its size in pixels."""
     own = _screens()
     if not own:
-        return [1920, 1080]
+        return "", [1920, 1080]
 
     # Video needs even numbers
-    return [own[0]["size"]["width"] // 2 * 2, own[0]["size"]["height"] // 2 * 2]
+    return own[0]["name"], [own[0]["size"]["width"] // 2 * 2, own[0]["size"]["height"] // 2 * 2]
+
+
+def turn_on():
+    """Turns the screens of this laptop on, when KDE has turned them off to save power."""
+    _kscreen("--dpms", "on")
 
 
 def possible_size(wanted):

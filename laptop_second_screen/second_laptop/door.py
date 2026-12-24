@@ -40,7 +40,7 @@ class Door:
                 continue
 
             # KEEP this check, or people on the internet can try keys when the firewall is open
-            if not is_nearby(address):
+            if not is_nearby(address, sock.getsockname()[0]):
                 log(f"refused {address}, because it is not on the local network")
                 sock.close()
             elif self._places.acquire(blocking=False):
