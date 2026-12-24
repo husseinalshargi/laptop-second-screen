@@ -46,7 +46,8 @@ class SecondLaptop:
                 return
             try:
                 link = self._link = Link(sock, self._key, main=False)
-                link.send({"protocol": 1, "name": self.name, "screen": [1920, 1080], "kinds": ["h265-444", "h265"]})
+                link.send({"protocol": 1, "name": self.name, "screen": [1920, 1080],
+                           "kinds": ["h265-444", "h265", "h264"]})
                 link.next_message(30)
                 self.visits += 1
                 link.on_picture = self._count
@@ -83,17 +84,18 @@ def run_checks(app):
     check_pictures(kitchen, attic)
     check_quality(app, kitchen)
     check_a_break(app, kitchen)
+    check_a_monitor(app)
     check_sides(app)
     check_switches(app)
     check_a_crash_of_kde(app)
+    check_the_camera()
     check_stopping_in_kde(app)
     check_modes(app)
     check_a_problem(app)
     check_signing_in(app)
     check_a_broken_window(app)
     check_removing(app)
-    if not FAILED:
-        passed()
+    print(*app.log(), sep="\n") if FAILED else passed()
 
 
 def check_the_first_start(app):
@@ -180,6 +182,23 @@ def stays_for(seconds):
     return False
 
 
+def check_a_monitor(app):
+    """KDE puts a new monitor on the right of all the others, also of the extra ones."""
+    wait_until(lambda: places() == (3840, 0))
+    plug_in_a_monitor(app)
+    check("a new monitor is right beside the main screen", wait_until(lambda: in_line() == [2, "own", "monitor", 1]),
+          screens())
+    pull_out_the_monitor()
+    check("without it there is no hole", wait_until(lambda: in_line() == [2, "own", 1]), screens())
+
+
+def in_line():
+    """All screens from left to right, or nothing when there is a hole between them."""
+    found = sorted((x, "monitor" if name.endswith("Monitor") else int(name[-1]) if whole_desktop.ID in name else "own")
+                   for name, x in screens().items())
+    return [who for _x, who in found] if [x for x, _who in found] == [1920 * at for at in range(len(found))] else []
+
+
 def check_sides(app):
     check("one is on the right, the other one on the left", wait_until(lambda: places() == (3840, 0)), screens())
     app.ask("Move", "1", "left")
@@ -204,11 +223,32 @@ def check_switches(app):
 
 
 def check_a_crash_of_kde(app):
-    """A crash also ends the sharing, but it is not the user who did that."""
-    crash_portal()
-    check("a crash of KDE takes the screens away", wait_until(lambda: places() == (None, None)), screens())
-    check("and they come back by themselves",
-          wait_until(lambda: None not in places() and doing(app) == ["on", "on"], 40), screens())
+    """A crash also ends the sharing, but it is not the user who did that. PipeWire brings the pictures."""
+    parts = {"KDE": ["xdg-desktop-portal-kde"], "PipeWire": ["pipewire", "wireplumber"]}
+
+    # On some older systems, the portal hangs after a crash of PipeWire. Then no app can share a screen anymore.
+    if kde_version() < (6, 8):
+        del parts["PipeWire"]
+    for name, programs in parts.items():
+        crash(*programs)
+        check(f"a crash of {name} takes the screens away", wait_until(lambda: places() == (None, None)), screens())
+        check("and they come back by themselves",
+              wait_until(lambda: None not in places() and doing(app) == ["on", "on"], 40), screens())
+
+
+def check_the_camera():
+    """PipeWire also has the pictures of the camera. Nobody may ever get them when an extra screen is gone."""
+    camera = subprocess.Popen([sys.executable, "-B", f"{HERE}/camera.py"])
+    time.sleep(2)
+    pipeline.prepare()
+    processor = next(encoder for encoder in encoders.ENCODERS if encoder.name == "processor")
+    recorder, out = encoders.capture(processor, (1920, 1080), 99999)
+
+    # PipeWire's part only stops after half a minute here. The real app does not wait for it, and starts again.
+    pipeline._give_up = lambda: None
+    check("a recorder without a screen gets no picture", not pipeline.works([recorder, out]))
+    check("but another recorder gets the camera then", pipeline.works(["pipewiresrc path=99999", out]))
+    camera.kill()
 
 
 def check_stopping_in_kde(app):
@@ -236,13 +276,14 @@ def check_modes(app):
     check("and it can be taken back", wait_until(lambda: doing(app) == ["on", "on"]), doing(app))
 
     # A laptop that is paired in both ways, and a user who changes the mode quickly. Only the last click counts.
+    # It cannot really receive here, because the pretend laptops are on this computer and use its port.
     app.ask("Join", "K7QM-2XRD-9HTB")
     write(settings_of(3), '{"role": "second", "name": "study"}')
     for number, on in (("3", "on"), ("1", "on"), ("3", "on")):
         app.ask("Turn", number, on)
         time.sleep(0.7)
     check("a quick change leaves only one mode on", wait_until(lambda: places() == (None, None)) and
-          doing(app) == ["off", "off", "waiting"], doing(app))
+          [it == "off" for it in doing(app)] == [True, True, False], doing(app))
     app.ask("Remove", "3")
     app.run("toggle")
     check("the other mode comes back", wait_until(lambda: doing(app) == ["on", "on"], 25), doing(app))
@@ -341,11 +382,21 @@ if __name__ == "__main__":
     if not FOLDER:
         sys.exit(None if run_inside(__file__) else "NOT PASSED")
     import whole_desktop
-    from whole_desktop import crash_portal, extra_screen, screens, sign_in_again, wait_until
+    from whole_desktop import (
+        crash,
+        extra_screen,
+        plug_in_a_monitor,
+        pull_out_the_monitor,
+        screens,
+        sign_in_again,
+        wait_until,
+    )
 
     from laptop_second_screen import __version__
+    from laptop_second_screen.dbus import kde_version
     from laptop_second_screen.network import pairing
     from laptop_second_screen.network.link import Link
+    from laptop_second_screen.video import encoders, pipeline
     try:
         run_checks(whole_desktop.start())
     except Exception:

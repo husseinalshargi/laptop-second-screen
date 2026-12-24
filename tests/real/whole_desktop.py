@@ -6,7 +6,9 @@ import glob
 import json
 import os
 import random
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -21,6 +23,7 @@ REAL_ID = "io.github.husseinalshargi.LaptopSecondScreen"
 # Every desktop has its own ID, so two checks at the same time do not stop each other's services
 ID = f"{REAL_ID}Check{FOLDER[-8:]}"
 APP = f"{FOLDER}/app/laptop-second-screen"
+MONITOR = f"{ID}Monitor"
 
 # The same for the port and the name on the network. The two desktops of the pair check get the same one.
 PORT = int(os.environ.get("CHECK_PORT") or random.randint(17200, 17900))
@@ -78,7 +81,7 @@ def start():
                            (STORE, _program("xdg-permission-store")),
                            ("org.freedesktop.impl.portal.desktop.kde", _program("xdg-desktop-portal-kde")),
                            ("org.freedesktop.portal.Desktop", _program("xdg-desktop-portal"))):
-        STARTED.append(subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        STARTED.append(_run(command))
         time.sleep(0.7)
         if name:
             wait_until(lambda name=name: _has_owner(bus, name))
@@ -108,11 +111,12 @@ class App:
         nothing = dict.fromkeys(("name", "doing", "side", "text"))
         return next((laptop for laptop in self.desk()["laptops"] if laptop["number"] == number), nothing)
 
-    def allow_screen(self, number):
+    def allow_screen(self, number, asks=""):
         """Does what the user does in KDE's window: allows the extra screen for this laptop."""
         token = str(uuid.uuid4())
         permission = GLib.Variant("(suv)", ("KDE", 1, GLib.Variant("ay", PERMISSION)))
-        entry = GLib.Variant("(sbsa{sas}v)", ("screencast", True, token, {f"{ID}.Laptop{number}": ["yes"]}, permission))
+        app = asks or f"{ID}.Laptop{number}"
+        entry = GLib.Variant("(sbsa{sas}v)", ("screencast", True, token, {app: ["yes"]}, permission))
         self._bus.call_sync(STORE, "/org/freedesktop/impl/portal/PermissionStore", STORE, "Set", entry, None, 0, 3000,
                             None)
         self.remember(number, "permission", token)
@@ -123,6 +127,49 @@ class App:
         os.makedirs(folder, exist_ok=True)
         with open(f"{folder}/{name}", "w", encoding="utf-8") as file:
             file.write(text)
+
+    def recall(self, number, name):
+        """A fact that the app remembers about a laptop, or an empty text."""
+        path = f"{os.environ['XDG_STATE_HOME']}/laptop-second-screen/laptop-{number}/{name}"
+        if not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as file:
+            return file.read().strip()
+
+    def log(self):
+        """Everything that the app has said, without the news from systemd and from the graphics driver."""
+        log = subprocess.run(["journalctl", "--user", "--output=short-precise", f"--unit=app-{ID}*"],
+                             capture_output=True, text=True, check=False, env={**os.environ, "XDG_RUNTIME_DIR": RUN})
+        noise = re.compile(r" systemd\[|DRM_IOCTL|output position")
+        return [line for line in log.stdout.splitlines() if not noise.search(line)]
+
+    def errors(self):
+        """What went wrong in the app without anybody noticing it."""
+        return [line for line in self.log() if re.search("Traceback|did not work|hangs", line)]
+
+
+def plug_in_a_monitor(app):
+    """Starts tests/real/monitor.py like an app of its own, because KDE only makes screens for apps that it knows."""
+    app.allow_screen(9, MONITOR)
+    program = f"{sys.executable} -sB {os.path.dirname(os.path.abspath(__file__))}/monitor.py {os.path.dirname(APP)} 9"
+    texts = "[Desktop Entry]\nType=Application\nName=Monitor\nExec=true\n", f"[Service]\nExecStart={program}\n"
+    for path, text in zip(_monitor_files(), texts, strict=True):
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+    for command in (["kbuildsycoca6"], ["systemctl", "--user", "daemon-reload"]):
+        subprocess.run(command, capture_output=True, check=True)
+    real_systemctl("start", f"app-{MONITOR}.service")
+
+
+def pull_out_the_monitor():
+    real_systemctl("stop", f"app-{MONITOR}.service")
+    for path in _monitor_files():
+        os.remove(path)
+
+
+def _monitor_files():
+    return (f"{os.environ['XDG_DATA_HOME']}/applications/{MONITOR}.desktop",
+            f"{os.environ['XDG_CONFIG_HOME']}/systemd/user/app-{MONITOR}.service")
 
 
 def screens():
@@ -143,13 +190,13 @@ def sign_in_again():
         real_systemctl("start", service)
 
 
-def crash_portal():
-    """Kills the part of KDE that makes the extra screens, and starts it again like systemd does."""
+def crash(*names):
+    """Kills programs of the desktop, and starts them again like systemd does."""
     for number, program in enumerate(STARTED):
-        if program.args[-1].endswith("xdg-desktop-portal-kde"):
+        if os.path.basename(program.args[0]) in names:
             program.kill()
             program.wait()
-            STARTED[number] = subprocess.Popen(program.args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            STARTED[number] = _run(program.args)
 
 
 def stop():
@@ -221,14 +268,29 @@ def _pass_on_what_systemd_says(bus):
     flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
     real = Gio.DBusConnection.new_for_address_sync(f"unix:path={RUN}/bus", flags, None, None)
     REAL_BUS.append(real)
-    real.call_sync(SYSTEMD, "/org/freedesktop/systemd1", f"{SYSTEMD}.Manager", "Subscribe", None, None, 0, 3000, None)
+    real.call_sync(SYSTEMD, "/org/freedesktop/systemd1", f"{SYSTEMD}.Manager", "Subscribe", None, None, 0, 20000, None)
     real.signal_subscribe(SYSTEMD, "org.freedesktop.DBus.Properties", "PropertiesChanged", None, f"{SYSTEMD}.Service",
                           Gio.DBusSignalFlags.NONE, pass_on)
 
 
+def _run(command):
+    """Starts a program of the desktop."""
+    program = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # KEEP this for the programs that come after PipeWire. WirePlumber ends at once when nobody answers there.
+    wait_until(_pipewire_answers)
+    return program
+
+
+def _pipewire_answers():
+    with socket.socket(socket.AF_UNIX) as line:
+        return line.connect_ex(f"{os.environ['XDG_RUNTIME_DIR']}/pipewire-0") == 0
+
+
 def _program(name):
     """Not every system has these programs in the same folder."""
-    return next(path for folder in ("/usr/lib", "/usr/libexec") if os.path.exists(path := f"{folder}/{name}"))
+    folders = "/usr/lib", "/usr/libexec", *glob.glob("/usr/lib/*/libexec")
+    return next(path for folder in folders if os.path.exists(path := f"{folder}/{name}"))
 
 
 def _has_owner(bus, name):

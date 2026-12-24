@@ -40,14 +40,17 @@ def run_inside(script):
             if os.path.basename(os.path.realpath(f"{chip}/device/driver")) in ("i915", "xe", "amdgpu"):
                 env["KWIN_RENDER_NODES"] = f"/dev/dri/{os.path.basename(chip)}"
 
-        # KWin writes what our small scripts print into its log
-        env |= {"QT_LOGGING_RULES": "kwin_scripting.debug=true", "QT_FORCE_STDERR_LOGGING": "1"}
+        # KDE sets this when somebody signs in. Without it, KWin does not know which programs may share the screen.
+        env["XDG_MENU_PREFIX"] = "plasma-"
+
+        # KWin writes what our small scripts print into its log. Fedora switches such messages off by itself.
+        env |= {"QT_LOGGING_RULES": "kwin_scripting.debug=true;js.debug=true", "QT_FORCE_STDERR_LOGGING": "1"}
         with open(f"{folder}/kwin.log", "w", encoding="utf-8") as log:
             subprocess.run(["dbus-run-session", f"--config-file={folder}/bus.conf", "--", "kwin_wayland", "--virtual",
                             "--width", "1920", "--height", "1080", "--no-lockscreen", "--no-global-shortcuts",
                             "--exit-with-session",
                             f"{sys.executable} -B {os.path.abspath(script)} {folder}"],
-                           env=env, stderr=log, timeout=300, check=False)
+                           env=env, stderr=log, timeout=600, check=False)
         if os.path.exists(f"{folder}/passed"):
             return True
         with open(f"{folder}/kwin.log", encoding="utf-8") as log:

@@ -4,19 +4,14 @@
 
 It takes about a minute. Both desktops are invisible, and the app that you use does not notice them.
 """
-import os
-import random
-import subprocess
 import sys
-import tempfile
-import time
 import traceback
 
-from invisible_desktop import FOLDER, passed, run_inside
+import whole_desktop
+from invisible_desktop import FOLDER, passed
+from two_desktops import IS_SECOND, read, run_both, write
+from whole_desktop import extra_screen, wait_until
 
-# Both desktops leave notes for each other in this folder. In real life, the user goes from one laptop to the other.
-NOTES = os.environ.get("CHECK_NOTES", "")
-IS_SECOND = "CHECK_SECOND" in os.environ
 FAILED = []
 
 
@@ -77,42 +72,13 @@ def on_the_second_laptop(app):
     check("the app can be removed", app.run("remove").returncode == 0)
 
 
-def write(name, text=""):
-    with open(f"{NOTES}/new", "w", encoding="utf-8") as note:
-        note.write(text)
-    os.rename(f"{NOTES}/new", f"{NOTES}/{name}")
-
-
-def read(name):
-    """Waits for a note from the other desktop and returns what is in it."""
-    if not wait_until(lambda: os.path.exists(f"{NOTES}/{name}"), 100):
-        raise TimeoutError(f"the other desktop never said: {name}")
-    with open(f"{NOTES}/{name}", encoding="utf-8") as note:
-        return note.read()
-
-
-def run_both():
-    with tempfile.TemporaryDirectory(prefix="laptop-second-screen-notes-") as notes:
-        os.environ |= {"CHECK_NOTES": notes, "CHECK_PORT": str(random.randint(17200, 17900))}
-        second = subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__)],
-                                  env={**os.environ, "CHECK_SECOND": "yes"})
-
-        # Two desktops that start in the same moment would only be slow
-        time.sleep(1)
-        good = run_inside(__file__)
-        return second.wait() == 0 and good
-
-
 if __name__ == "__main__":
     if not FOLDER:
-        good = run_inside(__file__) if IS_SECOND else run_both()
-        sys.exit(None if good else "NOT PASSED")
-    import whole_desktop
-    from whole_desktop import extra_screen, wait_until
+        sys.exit(None if run_both(__file__) else "NOT PASSED")
     try:
-        (on_the_second_laptop if IS_SECOND else on_the_main_laptop)(whole_desktop.start())
-        if not FAILED:
-            passed()
+        app = whole_desktop.start()
+        (on_the_second_laptop if IS_SECOND else on_the_main_laptop)(app)
+        print(*app.log(), sep="\n") if FAILED else passed()
     except Exception:
         traceback.print_exc(file=sys.stdout)
     finally:
