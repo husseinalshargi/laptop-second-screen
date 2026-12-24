@@ -7,9 +7,10 @@ from .. import APP_ID, STOP, log
 from ..dbus import session_bus
 from ..network.finder import announce
 from ..settings import SetupProblem
-from ..status import WAITING, tell
+from ..status import BREAK, FOUND, WAITING, tell
 from ..video import decoders, pipeline
 from .door import Door
+from .picture import Picture
 from .showing import show
 
 # Seconds between two announcements on the network
@@ -24,7 +25,7 @@ def run(laptop):
     # KEEP this. The window gets this name, and the window rule in kde/changes.py looks for it.
     GLib.set_prgname(APP_ID)
 
-    door, able = Door(laptop), {}
+    door, picture, able = Door(laptop), Picture(bus), {}
     announcement, next_time = None, 0
     log("waiting for the main laptop")
     tell(WAITING)
@@ -39,15 +40,31 @@ def run(laptop):
         if not able:
             raise SetupProblem("this laptop cannot show H.264 or H.265 video, see Problems in the README")
         if link := door.next_guest(1):
-            _show_until_it_ends(laptop, link, bus, able)
+            _show_until_it_ends(laptop, link, bus, able, picture)
+        picture.look_after()
+    picture.close()
 
 
-def _show_until_it_ends(laptop, link, bus, able):
+def _show_until_it_ends(laptop, link, bus, able, picture):
+    tell(WAITING, FOUND)
+    broke = False
     try:
-        reason = show(laptop, link, bus, able)
-    except (OSError, GLib.Error, RuntimeError) as error:
+        reason = show(laptop, link, bus, able, picture)
+    except OSError as error:
+        reason, broke = str(error), not link.goodbye
+    except (GLib.Error, RuntimeError) as error:
         # KEEP only the text. The error itself holds on to the old video, about 90 MB of graphics memory.
         reason = str(error)
+        link.leave(reason)
+
+    # The main laptop only waits for this one when it will be back in a moment
+    if STOP.is_set():
+        link.leave()
     link.close()
-    log(f"second screen ended: {reason} ({link.pictures} pictures)")
-    tell(WAITING)
+    log(f"{'a short break' if broke else 'second screen ended'}: {reason} ({link.pictures} pictures)")
+
+    if broke:
+        picture.wait()
+    else:
+        picture.close()
+    tell(WAITING, BREAK if broke else "")

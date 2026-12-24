@@ -2,11 +2,10 @@
 import os
 import socket
 import time
-from contextlib import suppress
 
 from gi.repository import Gio, GLib
 
-from .. import APP_ID, APP_NAME, STOP, log
+from .. import APP_ID, STOP, log
 from ..dbus import call, handle_events
 from ..files import recall
 from ..kde import changes
@@ -14,17 +13,14 @@ from ..kde.screens import own_size
 from ..network.link import EARLY, PROTOCOL
 from ..status import ON, tell
 from ..video import decoders
-from ..video.pipeline import Gst, problem_with, start, stop
-
-# This KDE service keeps the screen on, unlocked and awake
-AWAKE = "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"
+from ..video.pipeline import Gst, has_picture, problem_with, start, stop
 
 # What GStreamer says when KDE or the user closes the picture's window
 WINDOW_CLOSED = "Output window was closed"
 
 
-def show(laptop, link, bus, able):
-    """Shows the picture until something ends it, and returns the reason.
+def show(laptop, link, bus, able, picture):
+    """Shows the picture until something ends it, and returns the reason. The last picture stays on the screen.
 
     `able` has a decoder for each kind of video. This takes out the ones that break right away.
     """
@@ -35,7 +31,7 @@ def show(laptop, link, bus, able):
     # That can take long, because KDE may first ask its user for permission.
     link.send({"protocol": PROTOCOL, "name": socket.gethostname(), "screen": own_size(), "kinds": list(able)})
     # Version 0.1 does not tell its name.
-    answer = link.next_message()
+    answer = link.next_message(meanwhile=picture.look_after)
     kind = answer["kind"]
     laptop.meet(answer.get("name"))
 
@@ -48,20 +44,19 @@ def show(laptop, link, bus, able):
 
         # KEEP this after the lines above, or the first picture is lost and the screen stays black
         link.send({"ready": True})
-        return _watch(link, bus, player)
+        return _watch(link, bus, player, picture)
     except (GLib.Error, RuntimeError):
         # It broke right away, so do not offer this kind of video again
         if time.monotonic() - started < EARLY:
             del able[kind]
         raise
     finally:
-        stop(player)
+        if not picture.comes_from(player):
+            stop(player)
 
 
-def _watch(link, bus, player):
+def _watch(link, bus, player, picture):
     """Watches over the connection, the player and KDE while the picture is shown."""
-    showing, ticket = False, None
-
     # When KDE's window manager restarts, our window is gone, and nothing else tells us
     restarted = []
     watching = Gio.bus_watch_name_on_connection(bus, "org.kde.KWin", Gio.BusNameWatcherFlags.NONE,
@@ -78,20 +73,20 @@ def _watch(link, bus, player):
                     return problem
                 raise RuntimeError(problem)
 
-            # The first picture is here
-            if link.pictures and not showing:
-                showing = True
+            # Until the new player shows something, the picture is still the one from before the break
+            if picture.comes_from(player):
+                pass
+            elif has_picture(player, "screen"):
+                picture.take(player)
                 log("showing the second screen")
                 tell(ON)
-                ticket = _stay_awake(bus)
                 _switch_desktop_once(bus)
+            else:
+                picture.look_after()
             STOP.wait(0.2)
         return "stopped"
     finally:
         Gio.bus_unwatch_name(watching)
-        if ticket:
-            with suppress(GLib.Error):
-                call(bus, *AWAKE, "UnInhibit", GLib.Variant("(u)", (ticket,)))
 
 
 def _switch_desktop_once(bus):
@@ -108,13 +103,3 @@ def _switch_desktop_once(bus):
         call(bus, "org.kde.KWin", "/VirtualDesktopManager", "org.freedesktop.DBus.Properties", "Set", change)
     except GLib.Error as error:
         log("could not switch to the picture's desktop:", error.message)
-
-
-def _stay_awake(bus):
-    """Keeps this screen on. Returns a ticket that ends it, or None."""
-    reason = GLib.Variant("(ss)", (APP_NAME, "In use as a second screen"))
-    try:
-        return call(bus, *AWAKE, "Inhibit", reason)[0]
-    except GLib.Error as error:
-        log("could not keep the screen on:", error.message)
-        return None

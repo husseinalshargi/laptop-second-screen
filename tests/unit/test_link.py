@@ -1,4 +1,5 @@
 """The encrypted connection: who gets in, what arrives, and what happens when one side goes quiet or gets stuck."""
+import contextlib
 import socket
 import ssl
 import threading
@@ -122,6 +123,64 @@ class LinkTest(unittest.TestCase):
         main, second = self.connect()
         second.close()
         self.assertTrue(self.gone_within(1, main))
+        self.assertEqual(main.ended, "the other laptop has closed the connection")
+        self.assertFalse(main.goodbye)
+
+    def test_a_goodbye_says_that_the_other_laptop_does_not_come_back(self):
+        main, second = self.connect()
+        for number in range(2):
+            main.send(b"picture %d" % number, PICTURE)
+        main.leave()
+        self.assertTrue(self.gone_within(1, second))
+        self.assertEqual((second.goodbye, second.problem), (True, ""))
+
+    def test_a_goodbye_can_say_what_is_wrong(self):
+        main, second = self.connect()
+        second.leave("the decoder is broken")
+        self.assertTrue(self.gone_within(1, main))
+        self.assertEqual((main.goodbye, main.problem, main.ended), (True, *["the decoder is broken"] * 2))
+
+    def test_nobody_can_fill_the_memory(self):
+        main, second = self.connect()
+        with mock.patch.object(link, "BIGGEST", 100_000):
+            with contextlib.suppress(OSError):
+                second.send(bytes(3_000_000), PICTURE)
+            self.assertTrue(self.gone_within(2, main))
+        self.assertIn("too much", main.ended)
+
+    def test_a_problem_cannot_bring_a_web_page_with_it(self):
+        main, second = self.connect()
+        second.leave("<img src='https://example.com/picture'>")
+        self.assertTrue(self.gone_within(1, main))
+        self.assertNotIn("<", main.problem)
+
+    def test_a_strange_message_ends_the_connection(self):
+        for strange in (b"[1]", b"7", b'"goodbye"', b"{"):
+            main, second = self.connect()
+            with mock.patch.object(link.json, "dumps", return_value=mock.Mock(encode=lambda strange=strange: strange)):
+                second.send({"strange": True})
+            with self.subTest(strange):
+                self.assertTrue(self.gone_within(1, main))
+
+    def test_a_goodbye_over_a_dead_network_does_not_take_long(self):
+        main, second = self.connect()
+        stuck = threading.Event()
+        self.addCleanup(stuck.set)
+        second.on_picture = lambda data: stuck.wait()
+        with contextlib.suppress(OSError):
+            while True:
+                main.send(bytes(200_000), PICTURE, seconds=0.5)
+        started = time.monotonic()
+        main.leave()
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_local_address_keeps_the_name_of_its_network_card(self):
+        """Without it, nobody can connect to such an address again."""
+        for peer, name in ((("fe80::5", 1715, 0, 1), "fe80::5%lo"), (("192.168.1.5", 1715), "192.168.1.5"),
+                           (("::ffff:192.168.1.5", 1715, 0, 0), "192.168.1.5")):
+            sock = mock.Mock(getpeername=lambda peer=peer: peer)
+            with mock.patch.object(link, "_encryption"), mock.patch.object(link.threading, "Thread"):
+                self.assertEqual(Link(sock, KEY, main=True).address, name)
 
 
 if __name__ == "__main__":

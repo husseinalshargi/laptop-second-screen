@@ -49,7 +49,7 @@ def show(decoder):
         "queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream",
         decoder.convert,
         # KEEP sync=false, so every picture is shown right away
-        "waylandsink fullscreen=true sync=false",
+        "waylandsink name=screen fullscreen=true sync=false",
     ]
 
 
