@@ -47,23 +47,30 @@ Item {
     // Where a laptop will stand that has not been here yet: 1 is right, -1 is left, and 0 means that there is none
     readonly property int newcomer: typing ? 1 : Math.sign(offsets[mine.find(it => it.name === "")?.number] ?? 0)
 
-    // The drawing gets smaller when there is not enough room for all laptops. The texts never do.
-    readonly property real needed: 190 + (root.pairing ? 380 : 210 * (root.rightmost - root.leftmost))
-    readonly property real fit: Math.min(1, width / needed)
-
     // The distance between two laptops, and more of it while a code is between them
-    readonly property real step: 210 * fit
-    readonly property real wide: 380 * fit
+    readonly property int step: 210
+    readonly property int wide: 380
 
-    // All laptops together stand in the middle. A figure reaches from 25 before its hinge to 112 behind it.
-    readonly property real middle: root.pairing ? root.newcomer * wide / 2 : step * (root.leftmost + root.rightmost) / 2
-    readonly property real home: width / 2 - 43 * fit - middle
+    // Everything on the desk moves with these two: how wide it is, and where its middle is.
+    // KEEP the size of the window out of them, or the laptops fly around when it opens and when it gets another size.
+    property real span: pairing ? 190 + wide : 215 + step * (rightmost - leftmost)
+    property real middle: pairing ? newcomer * wide / 2 : step * (leftmost + rightmost) / 2
+    Behavior on span { Glide {} }
+    Behavior on middle { Glide {} }
 
-    // The figures are 110 high, and the names and switches below them need about as much
-    readonly property real ground: Math.max(195, height / 2 + 10)
+    // The drawing gets smaller when there is not enough room for all laptops. The texts never do.
+    readonly property real fit: Math.min(1, width / span)
 
-    // The table
+    // The hinge of this laptop. A figure reaches from 25 before its hinge to 112 behind it.
+    readonly property real home: width / 2 - (43 + middle) * fit
+
+    // The height of the table. Below it, there has to be room for a name, three lines and a switch, also with a big font.
+    readonly property real ground: Math.min(height / 2 + 10, height - 62 - 4 * letters.height)
+    FontMetrics { id: letters; font: Kirigami.Theme.defaultFont }
+
+    // The table. All laptops stand on it, also the ones behind the others.
     Rectangle {
+        z: -100
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom }
         anchors.topMargin: root.ground + 8 * root.fit
         color: Qt.alpha(Kirigami.Theme.textColor, 0.045)
@@ -84,19 +91,17 @@ Item {
         tip: root.receiving ? "#7df3d3" : "#ffd76e"
         bend: root.receiving ? "#4bcfba" : "#ffa65a"
         front: root.receiving ? "#14a098" : "#ff7043"
-        Behavior on x { Glide {} }
     }
     PlasmaComponents.Label {
         x: root.home + 43 * root.fit - width / 2
         y: root.ground + 20
         text: "This laptop"
         font.bold: true
-        Behavior on x { Glide {} }
     }
 
     // The place of a laptop that nobody has added yet
     Outline {
-        x: root.home + (root.typing ? root.wide : -root.step)
+        x: root.home + (root.typing ? root.wide : -root.step) * root.fit
         y: root.ground
         scale: root.fit
         visible: root.empty || root.typing

@@ -31,7 +31,7 @@ Item {
     readonly property bool inBar: Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading
 
     Layout.minimumWidth: inBar ? Kirigami.Units.gridUnit * 22 : 680
-    Layout.minimumHeight: 360
+    Layout.minimumHeight: 400
 
     // KEEP this. Plasma's own window leaves a part of itself white.
     Rectangle {

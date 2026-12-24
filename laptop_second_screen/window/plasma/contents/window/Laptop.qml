@@ -31,15 +31,24 @@ Item {
     readonly property bool isNew: name === ""
     readonly property bool isOn: now === "on"
     readonly property int offset: desk.offsets[number] ?? 0
-    readonly property bool hidden: (role === "second") !== desk.receiving || (desk.adding && !isNew)
 
-    // Where its hinge is
-    readonly property real spot: desk.home + (isNew ? Math.sign(offset) * desk.wide : offset * desk.step)
+    // Without a place it belongs on the other desk. And while a code is there, all others make room for it.
+    readonly property bool hidden: offset === 0 || (desk.adding && !isNew)
+
+    // How far its hinge is away from the one of this laptop, and where that is in the window
+    property real distance: isNew ? Math.sign(offset) * desk.wide : offset * desk.step
+    readonly property real spot: desk.home + distance * desk.fit
+
+    // A new laptop appears in its place and does not fly there
+    Behavior on distance { enabled: laptop.visible; Glide {} }
 
     anchors.fill: parent
     opacity: hidden ? 0 : 1
     visible: opacity > 0
-    Behavior on opacity { Glide {} }
+    Behavior on opacity { Glide { time: 250 } }
+
+    // The light of a laptop goes behind the ones that are nearer
+    z: -Math.abs(offset)
 
     function turn() {
         asked = now === "off" ? "starting" : "off";
@@ -74,7 +83,6 @@ Item {
         tip: laptop.role === "main" ? "#7df3d3" : "#ffd76e"
         bend: laptop.role === "main" ? "#4bcfba" : "#ffa65a"
         front: laptop.role === "main" ? "#14a098" : "#ff7043"
-        Behavior on x { Glide {} }
     }
 
     // KEEP this before the switch, so the switch and the menu still get their clicks
@@ -91,10 +99,9 @@ Item {
     Column {
         x: laptop.spot + 43 * laptop.desk.fit - width / 2
         y: laptop.desk.ground + 20
-        width: laptop.desk.step - 12
+        width: laptop.desk.step * laptop.desk.fit - 12
         spacing: Kirigami.Units.smallSpacing
         visible: !laptop.isNew
-        Behavior on x { Glide {} }
 
         PlasmaComponents.Label {
             width: parent.width
