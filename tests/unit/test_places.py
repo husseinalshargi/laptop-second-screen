@@ -54,6 +54,14 @@ class PlaceTest(unittest.TestCase):
                               screen(2, f"Virtual-{APP_ID}", 0))
         self.assertEqual(moves[2], "1920,0")
 
+    def test_only_a_real_size_gets_into_the_video_steps(self):
+        evil = "1920 ! filesrc location=/etc/hostname"
+        for size in (None, "1920x1080", [], [1920], [1920, 1080, 1], [evil, 1080], [1920, evil], [1920.5, 1080],
+                     [True, 1080], [0, 1080], [-1920, 1080], [1920, 99999], {"0": 1920, "1": 1080}):
+            for version in ((6, 7), (6, 8)):
+                with self.subTest(size), mock.patch.object(screens, "kde_version", lambda version=version: version):
+                    self.assertRaises(RuntimeError, screens.possible_size, size)
+
     def test_the_size_before_kde_6_8_is_always_the_same(self):
         for version, size in (((6, 7), [1920, 1080]), ((6, 8), [2880, 1800])):
             with mock.patch.object(screens, "kde_version", lambda version=version: version):

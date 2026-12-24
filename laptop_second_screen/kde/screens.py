@@ -23,6 +23,12 @@ def possible_size(wanted):
 
     Before version 6.8, KDE always makes it 1920x1080. The second laptop then scales the picture.
     """
+    # KEEP this check. The other laptop sends the size, and it becomes a part of the text for the video steps.
+    # With other words in it, that laptop could read and write files on this one.
+    if not isinstance(wanted, list) or [type(number) for number in wanted] != [int, int]:
+        raise RuntimeError("The other laptop sent a screen size that is not a size.")
+    if not all(16 <= number <= 16384 for number in wanted):
+        raise RuntimeError("The other laptop sent a screen size that is not possible.")
     return wanted if kde_version() >= (6, 8) else [1920, 1080]
 
 
