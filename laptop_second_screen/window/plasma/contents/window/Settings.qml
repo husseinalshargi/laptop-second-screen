@@ -11,9 +11,12 @@ Kirigami.FormLayout {
     required property Item desk
     readonly property Service service: desk.service
 
+    // Some settings only make sense for the laptop that shares, and when there is another one
+    readonly property bool sharing: !desk.receiving && desk.mine.length > 0
+
     // KEEP the way that the controls follow the service, so they never show something that is not true.
     // A click changes their value, so each of them goes back to following it.
-    PlasmaComponents.CheckBox {
+    PlasmaComponents.Switch {
         Kirigami.FormData.label: "When I sign in:"
         text: "Start the second screen"
         checked: settings.service.autostart
@@ -31,10 +34,22 @@ Kirigami.FormLayout {
         onClicked: KCMUtils.KCMLauncher.openSystemSettings("kcm_keys")
     }
 
+    // KDE has its own question for this, and shows it when the switch goes on
+    PlasmaComponents.Switch {
+        Kirigami.FormData.label: "Second laptop:"
+        text: "Can click and type here"
+        visible: settings.sharing
+        checked: settings.service.control
+        onToggled: {
+            settings.service.ask("Control", [checked ? "on" : "off"]);
+            checked = Qt.binding(() => settings.service.control);
+        }
+    }
+
     ColumnLayout {
         Kirigami.FormData.label: "Picture:"
         Kirigami.FormData.labelAlignment: Qt.AlignTop
-        visible: !settings.desk.receiving && settings.desk.mine.length > 0
+        visible: settings.sharing
         spacing: 0
 
         // People can also write another number into the file. Then none of these is chosen.
