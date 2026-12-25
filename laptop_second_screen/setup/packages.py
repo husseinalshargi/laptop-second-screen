@@ -20,22 +20,22 @@ System = namedtuple("System", "has add yes packages")
 # The names are the ones in /etc/os-release. After a change, look at the check on GitHub. It tries all of them for real.
 SYSTEMS = {
     "arch": System("pacman --deptest", "pacman --sync --needed", "--noconfirm", [
-        "python-gobject", "gst-plugin-pipewire", "gst-plugin-va", "gst-plugins-bad", "avahi",
+        "python-gobject", "gst-plugin-pipewire", "gst-plugin-va", "gst-plugins-bad", "avahi", "libei",
     ]),
     # KEEP the update. Without it, a fresh system knows no packages at all, and an old list has versions that are gone.
     # KEEP the semicolon. One broken source of the user makes the update fail, but the packages come from the others.
     "debian": System("dpkg-query --show --showformat=${db:Status-Status}", "apt-get update; apt-get install", "--yes", [
         "python3-gi", "gir1.2-gst-plugins-base-1.0", "gstreamer1.0-pipewire", "gstreamer1.0-plugins-bad",
-        "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav", "avahi-daemon",
+        "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav", "avahi-daemon", "libei1",
     ]),
     "fedora": System("rpm --query", "dnf install", "--assumeyes", [
         "python3-gobject", "pipewire-gstreamer", "gstreamer1-plugins-bad-free", "gstreamer1-plugin-openh264",
-        "openh264", "avahi",
+        "openh264", "avahi", "libei",
     ]),
     # openSUSE puts the version of Python into the name, for example python313-gobject
     "suse": System("rpm --query", "zypper install", "--no-confirm", [
         f"python3{sys.version_info.minor}-gobject", "typelib-1_0-Gst-1_0", "typelib-1_0-GstApp-1_0",
-        "gstreamer-plugin-pipewire", "gstreamer-plugins-bad", "avahi",
+        "gstreamer-plugin-pipewire", "gstreamer-plugins-bad", "avahi", "libei1",
     ]),
 }
 

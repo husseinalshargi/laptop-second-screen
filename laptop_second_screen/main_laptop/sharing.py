@@ -8,7 +8,7 @@ from .. import NEW_SETTINGS, STOP, log
 from ..dbus import wait_for
 from ..kde.screens import possible_size
 from ..network.link import PICTURE, PROTOCOL, SILENCE
-from ..settings import SetupProblem
+from ..settings import SetupProblem, others_may_click
 from ..status import ON, tell
 from ..video import encoders
 from ..video.pipeline import FULL_COLOUR, H264, H265, Gst, has_picture, problem_with, start, stop
@@ -38,10 +38,13 @@ def share(laptop, link, screen, broken):
     encoder = _pick_encoder(laptop, link, kinds, broken)
 
     screen.open(size, link)
+    hand = screen.hand(others_may_click())
+    if hand:
+        link.on_hand = hand.do
     recorder = maker = None
     try:
         # Tell the second laptop what is coming, and wait until it is ready
-        link.send({"kind": encoder.kind, "name": socket.gethostname()})
+        link.send({"kind": encoder.kind, "name": socket.gethostname(), "size": size, "control": hand is not None})
         link.next_message(10)
 
         recorder = _start_recording(link, screen, encoder, size)
@@ -63,6 +66,10 @@ def share(laptop, link, screen, broken):
                 broken.add(encoder.name)
         raise
     finally:
+        if hand:
+            # KEEP this order. The connection still lives for a moment, and what goes down then would stay down.
+            link.on_hand = lambda event: None
+            hand.let_go()
         if link.pictures:
             laptop.remember("encoder", encoder.name)
         stop(recorder, maker)

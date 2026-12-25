@@ -203,15 +203,17 @@ class ShareTest(unittest.TestCase):
     """The pictures do not even begin. That can have several reasons."""
 
     def setUp(self):
-        self.memory = {}
+        self.memory, self.said = {}, []
 
-    def share(self, has_ended=False):
+    def share(self, has_ended=False, hand=None):
         encoder, broken = mock.Mock(kind="h265"), set()
         encoder.name = "Intel chip"
-        link = mock.Mock(pictures=0, address="192.168.1.20")
+        self.link = link = mock.Mock(pictures=0, address="192.168.1.20", on_hand=None)
+        link.send.side_effect = lambda message: self.said.append((message["control"], link.on_hand))
         link.next_message.return_value = {"protocol": 1, "name": "kitchen", "screen": [1920, 1080], "kinds": ["h265"]}
         start = mock.Mock(side_effect=RuntimeError("no node"))
-        screen = mock.Mock(has_crashed=lambda: False, has_ended=lambda: has_ended and start.called)
+        screen = mock.Mock(has_crashed=lambda: False, has_ended=lambda: has_ended and start.called,
+                           hand=lambda wanted: hand)
         with mock.patch.multiple(sharing, start=start, stop=mock.Mock(), tell=mock.Mock(),
                                  possible_size=lambda size: size, _pick_encoder=lambda *_: encoder), \
              mock.patch.object(sharing.encoders, "capture"):
@@ -227,6 +229,20 @@ class ShareTest(unittest.TestCase):
             with self.subTest(hello), mock.patch.object(encoders, "choose", return_value=None), \
                  mock.patch("laptop_second_screen.kde.screens.kde_version", lambda: (6, 8)):
                 self.assertRaises((RuntimeError, SetupProblem), sharing.share, laptop, link, mock.Mock(), set())
+
+    def test_the_second_laptop_hears_if_it_may_click(self):
+        hand = mock.Mock()
+        self.share(hand=hand)
+        self.share()
+        self.assertEqual(self.said, [(True, hand.do), (False, None)])
+
+    def test_nothing_stays_pressed_after_the_end(self):
+        """The connection still lives for a moment, and what comes then must not reach KDE anymore."""
+        hand = mock.Mock()
+        hand.let_go.side_effect = lambda: self.link.on_hand(["button", 0x110, True])
+        self.share(hand=hand)
+        self.assertTrue(hand.let_go.called)
+        self.assertFalse(hand.do.called)
 
     def test_an_encoder_that_never_worked_is_out(self):
         self.assertEqual(self.share(), {"Intel chip"})

@@ -20,18 +20,20 @@ def call(bus, service, path, interface, method, arguments=None, timeout=3000):
 
 def handle_events():
     """Lets signals in that have arrived. Without this, nobody would notice them."""
-    context = GLib.MainContext.default()
+    context = GLib.MainContext.ref_thread_default()
     while context.iteration(False):
         pass
 
 
 def wait_for(ready, seconds, meanwhile=lambda: None, even_when_stopping=False):
     """Handles signals until ready() is true. Returns False when it takes too long."""
-    context = GLib.MainContext.default()
+    context = GLib.MainContext.ref_thread_default()
     end = time.monotonic() + seconds
 
     # Wake up four times a second, even when no signal comes
-    timer = GLib.timeout_add(250, lambda: True)
+    timer = GLib.timeout_source_new(250)
+    timer.set_callback(lambda *_: True)
+    timer.attach(context)
     try:
         while not ready():
             if (STOP.is_set() and not even_when_stopping) or time.monotonic() > end:
@@ -40,7 +42,7 @@ def wait_for(ready, seconds, meanwhile=lambda: None, even_when_stopping=False):
             context.iteration(True)
         return True
     finally:
-        GLib.source_remove(timer)
+        timer.destroy()
 
 
 def notify(title, text):
