@@ -1,7 +1,7 @@
 """What people can set for each paired laptop, in ~/.config/laptop-second-screen/laptop-1/settings.json and so on."""
 import json
 
-from .files import write_private
+from .files import recall, write_private
 
 DEFAULTS = {
     # What this laptop is for the other one. "main" has the desktop, and "second" shows the extra screen.
@@ -35,6 +35,11 @@ def load(path):
 def save(path, **changed):
     """Changes some settings and keeps the others as the user wrote them."""
     write_private(path, json.dumps({**_own(path), **changed}, indent=2) + "\n")
+
+
+def others_may_click():
+    """The switch in the window's settings. It counts for all second laptops of this one."""
+    return recall("control") == "yes"
 
 
 def _own(path):

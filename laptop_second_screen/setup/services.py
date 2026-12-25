@@ -58,6 +58,14 @@ def start_with_desktop(wanted):
     systemctl("enable" if wanted else "disable", SERVICE)
 
 
+def let_others_click(allowed):
+    """If the second laptops may click and type here. KDE also asks the user before it allows that."""
+    remember("control", "yes" if allowed else "no")
+    for laptop in all_laptops():
+        if laptop.role() == "main":
+            use_new_settings(laptop)
+
+
 def add(laptop):
     """Starts the service of a laptop that was just paired."""
     changes.make(laptop.role())

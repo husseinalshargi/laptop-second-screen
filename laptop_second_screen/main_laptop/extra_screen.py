@@ -7,6 +7,7 @@ from gi.repository import GLib
 
 from ..dbus import handle_events
 from ..status import ASKING, tell
+from .hand import Hand
 from .portal import UNTIL_TAKEN_BACK, Session
 
 # The portal wants numbers for these choices
@@ -21,7 +22,7 @@ class ExtraScreen:
     def __init__(self, laptop, bus):
         self._laptop = laptop
         self._bus = bus
-        self._session = self._pipewire = None
+        self._session = self._pipewire = self._hand = None
         self.size = self.node = None
 
     def is_open(self):
@@ -58,6 +59,18 @@ class ExtraScreen:
         self._laptop.remember("permission", answer.get("restore_token", ""))
         self._pipewire = _line_to_pipewire()
 
+    def hand(self, wanted):
+        """What clicks and types on this screen for the user of the second laptop, or None when that is not wanted.
+
+        It stays during a break in the connection, because KDE tells the user about every new one.
+        """
+        if self._hand and not (wanted and self._hand.works()):
+            self._hand.close()
+            self._hand = None
+        if wanted and not self._hand:
+            self._hand = Hand(self._laptop)
+        return self._hand
+
     def has_ended(self):
         """True when the user has stopped sharing in KDE."""
         # KEEP this order. The first part also lets in what KDE has to say.
@@ -81,6 +94,7 @@ class ExtraScreen:
     def close(self):
         if not self.is_open():
             return
+        self.hand(False)
         if self._pipewire:
             self._pipewire.close()
         self._session.close()

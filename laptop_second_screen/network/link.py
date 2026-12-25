@@ -40,6 +40,7 @@ BIGGEST = 64 * 2 ** 20
 MESSAGE = 0
 PICTURE = 1
 RECEIVED = 2
+HAND = 3
 
 
 class Link:
@@ -50,8 +51,10 @@ class Link:
         numbers = socket.NI_NUMERICHOST | socket.NI_NUMERICSERV
         self.address = socket.getnameinfo(sock.getpeername(), numbers)[0].removeprefix("::ffff:")
 
-        # Called with every picture that arrives. Set it before the other laptop starts to send.
+        # Called with every picture that arrives, and with everything that the user of the other laptop does with the
+        # mouse and the keyboard. Set them before the other laptop starts to send.
         self.on_picture = lambda data: None
+        self.on_hand = lambda event: None
 
         # For the log: how many pictures went through, and how many seconds the slowest one took
         self.pictures = 0
@@ -111,9 +114,9 @@ class Link:
             return self._new_room.wait_for(lambda: self.pictures - self._received < ON_THE_WAY, seconds)
 
     def send(self, data, kind=MESSAGE, seconds=SILENCE):
-        """Sends a message (a dict) or a picture (bytes), or gives up after some seconds."""
+        """Sends a message (a dict), a click or a key (a list) or a picture (bytes), or gives up after some seconds."""
         started = time.monotonic()
-        body = json.dumps(data).encode() if kind == MESSAGE else data
+        body = data if kind in (PICTURE, RECEIVED) else json.dumps(data).encode()
         packet = memoryview(bytes([kind]) + len(body).to_bytes(4) + body)
 
         # The network may take only a part each time
@@ -184,6 +187,9 @@ class Link:
             with self._new_room:
                 self._received += 1
                 self._new_room.notify()
+        elif kind == HAND:
+            # KEEP this here in the reading thread. The other one waits for new pictures, and a click would come late.
+            self.on_hand(json.loads(body))
         elif message := dict(json.loads(body)):
             # An empty message is only a heartbeat
             if "goodbye" in message:

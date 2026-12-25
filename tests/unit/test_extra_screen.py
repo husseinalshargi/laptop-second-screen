@@ -158,6 +158,23 @@ class ExtraScreenTest(unittest.TestCase):
         self.open()
         self.assertEqual(self.portal.calls.count("Start"), 1)
 
+    def test_the_hand_of_the_second_laptop_stays_after_a_break(self):
+        """KDE tells the user about every new one."""
+        with mock.patch.object(extra_screen, "Hand", side_effect=lambda laptop: mock.Mock()):
+            self.open()
+            self.assertIsNone(self.screen.hand(False))
+            first = self.screen.hand(True)
+            self.assertIs(self.screen.hand(True), first)
+
+            # It ends by itself when something is wrong, and the next connection tries it again
+            first.works.return_value = False
+            second = self.screen.hand(True)
+            self.assertIsNot(second, first)
+            self.assertIsNone(self.screen.hand(False))
+            third = self.screen.hand(True)
+            self.screen.close()
+        self.assertTrue(first.close.called and second.close.called and third.close.called)
+
 
 if __name__ == "__main__":
     unittest.main()

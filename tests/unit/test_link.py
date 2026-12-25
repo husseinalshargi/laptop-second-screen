@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from laptop_second_screen.network import link
-from laptop_second_screen.network.link import PICTURE, Link
+from laptop_second_screen.network.link import HAND, PICTURE, Link
 
 KEY, OTHER_KEY = b"k" * 32, b"x" * 32
 
@@ -161,6 +161,26 @@ class LinkTest(unittest.TestCase):
                 second.send({"strange": True})
             with self.subTest(strange):
                 self.assertTrue(self.gone_within(1, main))
+
+    def test_a_click_does_not_wait_for_the_loop_with_the_pictures(self):
+        main, second = self.connect()
+        clicked = threading.Event()
+        main.on_hand = lambda event: clicked.set() if event == ["button", 272, True] else None
+        second.send(("button", 272, True), HAND)
+        self.assertTrue(clicked.wait(1))
+        self.assertTrue(main._messages.empty())
+
+    def test_a_strange_click_ends_the_connection(self):
+        main, second = self.connect()
+        main.on_hand = mock.Mock(side_effect=ValueError("no mouse does that"))
+        second.send(["button", "a lot"], HAND)
+        self.assertTrue(self.gone_within(1, main))
+
+    def test_nobody_listens_to_clicks_without_the_switch(self):
+        main, second = self.connect()
+        second.send(["button", 272, True], HAND)
+        second.send({"still": "here"})
+        self.assertEqual(main.next_message(1), {"still": "here"})
 
     def test_a_goodbye_over_a_dead_network_does_not_take_long(self):
         main, second = self.connect()
