@@ -4,6 +4,7 @@
 
 GitHub runs this on every system from the README. It installs without a question, so do not run it on your own laptop.
 """
+import ctypes
 import os
 import subprocess
 import sys
@@ -14,6 +15,9 @@ from laptop_second_screen.setup import packages
 
 # The parts of GStreamer that the app always uses, on every laptop
 PARTS = ["pipewiresrc", "waylandsink", "h264parse", "h265parse", "videoconvert", "appsrc", "appsink"]
+
+# The libraries for clicking and typing from the second laptop
+LIBRARIES = ["libei.so.1", "libwayland-client.so.0", "libgstwayland-1.0.so.0"]
 
 
 def main():
@@ -30,6 +34,8 @@ def main():
     prepare()
     if missing := [part for part in PARTS if not Gst.ElementFactory.find(part)]:
         sys.exit(f"GStreamer lacks {', '.join(missing)}")
+    for library in LIBRARIES:
+        ctypes.CDLL(library)
     print("The app has everything it needs.")
 
 

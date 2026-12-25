@@ -19,6 +19,7 @@ from functools import partial
 from invisible_desktop import FOLDER, passed, run_inside, tell_kwin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+KDE = "org.freedesktop.impl.portal.desktop.kde"
 sys.path.insert(0, f"{HERE}/../..")
 
 FAILED = []
@@ -35,6 +36,7 @@ class SecondLaptop:
 
     def __init__(self, name, number, code):
         self.name, self.address, self.visits, self.pictures = name, f"127.0.0.{number}", 0, 0
+        self.may_click = False
         self._key, self._link = pairing.key_from(code), None
         self.come_back()
 
@@ -48,7 +50,7 @@ class SecondLaptop:
                 link = self._link = Link(sock, self._key, main=False)
                 link.send({"protocol": 1, "name": self.name, "screen": [1920, 1080],
                            "kinds": ["h265-444", "h265", "h264"]})
-                link.next_message(30)
+                self.may_click = link.next_message(30)["control"]
                 self.visits += 1
                 link.on_picture = self._count
                 link.send({"ready": True})
@@ -60,6 +62,11 @@ class SecondLaptop:
 
     def _count(self, _picture):
         self.pictures += 1
+
+    def use_the_hand(self, events):
+        for event in events:
+            self._link.send(event, HAND)
+            time.sleep(0.03)
 
     def come_back(self):
         self._socket = socket.create_server((self.address, whole_desktop.PORT))
@@ -80,14 +87,17 @@ class SecondLaptop:
 
 def run_checks(app):
     check_the_first_start(app)
-    kitchen, attic = add_laptop(app, "kitchen", 1), add_laptop(app, "attic", 2)
+    kitchen = add_laptop(app, "kitchen", 1)
+    check_the_question(app, kitchen)
+    attic = add_laptop(app, "attic", 2)
     check_pictures(kitchen, attic)
     check_quality(app, kitchen)
+    check_control(app, kitchen)
     check_a_break(app, kitchen)
     check_a_monitor(app)
     check_sides(app)
     check_switches(app)
-    check_a_crash_of_kde(app)
+    check_a_crash_of_kde(app, kitchen)
     check_the_camera()
     check_stopping_in_kde(app)
     check_modes(app)
@@ -105,7 +115,7 @@ def check_the_first_start(app):
     check("and shows its window", wait_until(lambda: "Laptop Second Screen" in windows()), windows())
     check("the window finds its service", wait_until(app.desk) == {
         "page": "share", "code": "", "laptops": [], "keys": "Meta+Shift+P", "autostart": True, "quality": 25,
-        "version": __version__}, app.desk())
+        "control": False, "version": __version__}, app.desk())
     applet = f"{os.environ['XDG_DATA_HOME']}/plasma/plasmoids/{whole_desktop.ID}/contents/ui/main.qml"
     check("the window is a part of Plasma now", os.path.exists(applet))
 
@@ -152,6 +162,85 @@ def check_quality(app, laptop):
     app.ask("Quality", "10")
     check("a new quality does not take the screen away", stays_for(4), screens())
     check("the new quality is in use", laptop.visits == before + 1 and app.desk()["quality"] == 10, laptop.visits)
+
+
+def check_the_question(app, laptop):
+    """KDE asks the user if the second laptop may click and type. The app has to live with every answer."""
+    user = User(app)
+    app.ask("Control", "on")
+    check("KDE asks the user", wait_until(kde_asks, 10))
+    user.type(ESCAPE)
+    check("a no takes the switch back", wait_until(lambda: not app.desk()["control"], 10))
+    check("but the screen stays", stays_for(3) and wait_until(lambda: doing(app)[0] == "on") and not laptop.may_click,
+          doing(app))
+
+    app.ask("Control", "on")
+    wait_until(kde_asks, 10)
+    check("the picture does not wait for the answer",
+          wait_until(lambda: laptop.may_click and doing(app)[0] == "on") and kde_asks(), doing(app))
+    place = mouse()
+    laptop.use_the_hand([["move", 300, 200]])
+    user.type(ENTER)
+    check("after a yes, the question is gone", wait_until(lambda: not kde_asks()))
+    check("and the switch stays on", stays_for(2) and app.desk()["control"])
+    check("what the second laptop did before that does not count", mouse() == place, mouse())
+    laptop.use_the_hand([["move", 30, 20]])
+    check("but what it does now", wait_until(lambda: mouse() != place, 3), mouse())
+    app.ask("Turn", "1", "off")
+    wait_until(lambda: extra_screen(1) is None)
+    app.ask("Turn", "1", "on")
+    wait_until(lambda: doing(app)[0] == "on", 25)
+    time.sleep(3)
+    check("the next time, KDE does not ask again", laptop.may_click and not kde_asks())
+    app.ask("Control", "off")
+    wait_until(lambda: not laptop.may_click, 10)
+    user.go()
+
+
+def kde_asks():
+    """True when KDE's question is there and has the keyboard."""
+    return KDE in tell_kwin("print(workspace.activeWindow ? workspace.activeWindow.resourceClass : null);")
+
+
+def check_control(app, laptop):
+    """The user of the second laptop clicks into a text field on the extra screen and types there."""
+    question = Question()
+    hello = [*(["move", *way] for way in question.way), ["button", 272, True], ["button", 272, False],
+             *(["key", code, down] for code in (35, 23, 28) for down in (True, False))]
+    laptop.use_the_hand(hello)
+    check("without the switch, nobody can click from there", question.answer(2) is None and not laptop.may_click)
+
+    app.allow_control(f"{whole_desktop.ID}.Laptop1")
+    before = sessions()
+    app.ask("Control", "on")
+    check("the window knows the switch", app.desk()["control"] is True)
+    check("the second laptop hears that it may click", wait_until(lambda: laptop.may_click, 10))
+    time.sleep(1)
+    laptop.use_the_hand(hello)
+    check("then a click and some keys arrive in the right place", question.answer(5) == "hi")
+    question.close()
+
+    own = next(x for name, x in screens().items() if whole_desktop.ID not in name)
+    laptop.use_the_hand([["move", -1920, 0]])
+    check("the mouse goes on to the main screen", wait_until(lambda: own <= mouse()[0] < own + 1920, 2), mouse())
+
+    end_in_kde(sessions() - before)
+    check("ending it in KDE turns the switch off", wait_until(lambda: not app.desk()["control"], 10))
+    check("the second laptop hears that", wait_until(lambda: not laptop.may_click, 10))
+    check("but the screen stays", stays_for(2) and wait_until(lambda: doing(app)[0] == "on"), doing(app))
+
+
+def sessions():
+    """What KDE lets apps do at the moment."""
+    tree = subprocess.run(["busctl", "--user", "--list", "tree", KDE], capture_output=True, text=True, check=False)
+    return set(re.findall(r"/\S+/session/\S+/\S+", tree.stdout))
+
+
+def end_in_kde(paths):
+    """Does the same as a click on KDE's own icon."""
+    for path in paths:
+        subprocess.run(["busctl", "--user", "call", KDE, path, "org.freedesktop.impl.portal.Session", "Close"],
+                       check=False)
 
 
 def check_a_break(app, laptop):
@@ -222,9 +311,12 @@ def check_switches(app):
     check("and all of them on", wait_until(lambda: doing(app) == ["on", "on"], 25), doing(app))
 
 
-def check_a_crash_of_kde(app):
+def check_a_crash_of_kde(app, kitchen):
     """A crash also ends the sharing, but it is not the user who did that. PipeWire brings the pictures."""
     parts = {"KDE": ["xdg-desktop-portal-kde"], "PipeWire": ["pipewire", "wireplumber"]}
+    app.allow_control(*(f"{whole_desktop.ID}.Laptop{number}" for number in (1, 2)))
+    app.ask("Control", "on")
+    wait_until(lambda: kitchen.may_click, 10)
 
     # On some older systems, the portal hangs after a crash of PipeWire. Then no app can share a screen anymore.
     if kde_version() < (6, 8):
@@ -234,6 +326,7 @@ def check_a_crash_of_kde(app):
         check(f"a crash of {name} takes the screens away", wait_until(lambda: places() == (None, None)), screens())
         check("and they come back by themselves",
               wait_until(lambda: None not in places() and doing(app) == ["on", "on"], 40), screens())
+    check("the second laptops may still click", wait_until(lambda: kitchen.may_click, 10) and app.desk()["control"])
 
 
 def check_the_camera():
@@ -253,11 +346,7 @@ def check_the_camera():
 
 def check_stopping_in_kde(app):
     """KDE has its own icon to stop sharing. That is the same as our switches."""
-    kde = "org.freedesktop.impl.portal.desktop.kde"
-    paths = subprocess.run(["busctl", "--user", "--list", "tree", kde], capture_output=True, text=True, check=False)
-    for path in re.findall(r"/\S+/session/\S+/\S+", paths.stdout):
-        subprocess.run(["busctl", "--user", "call", kde, path, "org.freedesktop.impl.portal.Session", "Close"],
-                       check=False)
+    end_in_kde(sessions())
     check("stopping it in KDE turns it off", wait_until(lambda: doing(app) == ["off", "off"]), doing(app))
     sign_in_again()
     time.sleep(3)
@@ -382,9 +471,12 @@ if __name__ == "__main__":
     if not FOLDER:
         sys.exit(None if run_inside(__file__) else "NOT PASSED")
     import whole_desktop
+    from user import ENTER, ESCAPE, User
     from whole_desktop import (
+        Question,
         crash,
         extra_screen,
+        mouse,
         plug_in_a_monitor,
         pull_out_the_monitor,
         screens,
@@ -395,11 +487,12 @@ if __name__ == "__main__":
     from laptop_second_screen import __version__
     from laptop_second_screen.dbus import kde_version
     from laptop_second_screen.network import pairing
-    from laptop_second_screen.network.link import Link
+    from laptop_second_screen.network.link import HAND, Link
     from laptop_second_screen.video import encoders, pipeline
     try:
         run_checks(whole_desktop.start())
     except Exception:
         traceback.print_exc(file=sys.stdout)
+        print(*whole_desktop.App(None).log(), sep="\n")
     finally:
         whole_desktop.stop()

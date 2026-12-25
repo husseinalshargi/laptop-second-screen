@@ -10,7 +10,8 @@ import traceback
 import whole_desktop
 from invisible_desktop import FOLDER, passed
 from two_desktops import IS_SECOND, read, run_both, write
-from whole_desktop import extra_screen, wait_until
+from user import User
+from whole_desktop import ID, Question, extra_screen, mouse, wait_until
 
 FAILED = []
 
@@ -37,11 +38,41 @@ def on_the_main_laptop(app):
     read("it is waiting")
     app.ask("Turn", "1", "on")
     read("it is on again")
+    let_it_click(app)
 
     # The user takes the second laptop out of the pair, but not this one
     check("it waits when the other laptop does not want anymore",
           wait_until(lambda: app.laptop(1)["doing"] == "waiting"), app.laptop(1))
     check("the app can be removed", app.run("remove").returncode == 0)
+
+
+def let_it_click(app):
+    """The user turns the switch in the settings on, and there is a window with a text field on the extra screen."""
+    app.allow_control(f"{ID}.Laptop1")
+    app.ask("Control", "on")
+    question = Question()
+    write("click here", question.way)
+    check("a click and some keys come from the second laptop", question.answer(40) == "hi")
+    question.close()
+    write("come here")
+    check("its mouse goes on to the main laptop's own screen", wait_until(lambda: mouse()[0] < 1920), mouse())
+    write("thank you")
+
+
+def click(app):
+    """This user moves the mouse over the picture, clicks into the text field and types."""
+    way = read("click here")
+    check("this laptop may click and type", wait_until(lambda: app.fact("may-type") == "yes", 20))
+    user = User(app)
+    for part in way:
+        user.move(*part)
+    user.click()
+    user.type("hi\n")
+    read("come here")
+    place = mouse()
+    user.move(-1920, 0)
+    read("thank you")
+    check("but nothing on this desktop moves", mouse() == place, mouse())
 
 
 def on_the_second_laptop(app):
@@ -66,9 +97,10 @@ def on_the_second_laptop(app):
     check("it waits when the main laptop turns it off", wait_until(lambda: app.laptop(1)["doing"] == "waiting", 20))
     write("it is waiting")
     check("the picture comes back", wait_until(lambda: app.laptop(1)["doing"] == "on", 40))
+    write("it is on again")
+    click(app)
     app.ask("Remove", "1")
     check("it can leave the pair", app.desk()["laptops"] == [])
-    write("it is on again")
     check("the app can be removed", app.run("remove").returncode == 0)
 
 

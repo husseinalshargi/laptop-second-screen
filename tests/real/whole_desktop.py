@@ -15,7 +15,7 @@ import time
 import uuid
 
 from gi.repository import Gio, GLib
-from invisible_desktop import FOLDER
+from invisible_desktop import FOLDER, tell_kwin
 
 REPO = os.path.abspath(f"{os.path.dirname(os.path.abspath(__file__))}/../..")
 REAL_ID = "io.github.husseinalshargi.LaptopSecondScreen"
@@ -121,6 +121,13 @@ class App:
                             None)
         self.remember(number, "permission", token)
 
+    def allow_control(self, *app_ids):
+        """Does what the user does in KDE's other window: only these apps may click and type."""
+        allowed = {app_id: ["yes"] for app_id in app_ids}
+        entry = GLib.Variant("(sbsa{sas}v)", ("kde-authorized", True, "remote-desktop", allowed, GLib.Variant("y", 0)))
+        self._bus.call_sync(STORE, "/org/freedesktop/impl/portal/PermissionStore", STORE, "Set", entry, None, 0, 3000,
+                            None)
+
     def remember(self, number, name, text):
         """Puts a fact into the memory of the app, as if it had found it out itself."""
         folder = f"{os.environ['XDG_STATE_HOME']}/laptop-second-screen/laptop-{number}"
@@ -130,7 +137,11 @@ class App:
 
     def recall(self, number, name):
         """A fact that the app remembers about a laptop, or an empty text."""
-        path = f"{os.environ['XDG_STATE_HOME']}/laptop-second-screen/laptop-{number}/{name}"
+        return self.fact(f"laptop-{number}/{name}")
+
+    def fact(self, name):
+        """A fact that the app remembers, or an empty text."""
+        path = f"{os.environ['XDG_STATE_HOME']}/laptop-second-screen/{name}"
         if not os.path.exists(path):
             return ""
         with open(path, encoding="utf-8") as file:
@@ -181,6 +192,43 @@ def screens():
 def extra_screen(number):
     """Where the extra screen of a laptop starts, or None when there is none."""
     return next((x for name, x in screens().items() if name.endswith(f"{ID}.Laptop{number}")), None)
+
+
+def mouse():
+    """Where the mouse is among all screens."""
+    return tuple(json.loads(tell_kwin("print(JSON.stringify([workspace.cursorPos.x, workspace.cursorPos.y]));")))
+
+
+class Question:
+    """A window with a text field on the extra screen of the first laptop. Another window has the keyboard."""
+
+    def __init__(self):
+        self._window = subprocess.Popen(["kdialog", "--inputbox", "name"], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+        time.sleep(2)
+        find = """const window = workspace.windowList().find(it => it.resourceClass.includes("kdialog"));
+            const screen = workspace.screens.find(it => it.name.endsWith("Laptop1"));"""
+        tell_kwin(f"{find} workspace.sendClientToScreen(window, screen);")
+        x, y, width, height = json.loads(tell_kwin(f"""{find} print(JSON.stringify(
+            [window.x - screen.geometry.x, window.y - screen.geometry.y, window.width, window.height]));"""))
+
+        # The way of the mouse to the text field. It starts anywhere, and goes to the last corner of all screens first.
+        # KEEP it away from the corners between two screens. KDE holds every mouse there for 2000 pixels.
+        self.way = ((0, -10000), (0, 300), (10000, 0), (0, 10000), (x + width / 2 - 1920, y + height * 0.55 - 1080))
+
+        self._other = subprocess.Popen(["kdialog", "--msgbox", "hello"], stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        tell_kwin("""workspace.sendClientToScreen(workspace.activeWindow,
+                     workspace.screens.find(it => !it.name.includes("Laptop")));""")
+
+    def answer(self, seconds):
+        """What was typed, or None when nobody answers in time."""
+        wait_until(lambda: self._window.poll() is not None, seconds)
+        return self._window.stdout.read().strip() if self._window.poll() is not None else None
+
+    def close(self):
+        for window in self._window, self._other:
+            window.kill()
 
 
 def sign_in_again():

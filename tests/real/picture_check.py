@@ -242,7 +242,7 @@ def connect():
         link = finder.connect("127.0.0.1", MAIN_LAPTOP.key())
         time.sleep(0.2)
     hello = link.next_message(5)
-    link.send({"kind": "h265-444", "name": "study"})
+    link.send({"kind": "h265-444", "name": "study", "size": [1920, 1080], "control": True})
     link.next_message(5)
     return link, hello
 
