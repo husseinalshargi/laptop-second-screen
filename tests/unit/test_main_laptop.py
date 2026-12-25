@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from laptop_second_screen.main_laptop import service, sharing
-from laptop_second_screen.main_laptop.extra_screen import PermissionDenied
+from laptop_second_screen.main_laptop.portal import PermissionDenied
 from laptop_second_screen.main_laptop.sharing import CHANGED, ENDED_BY_USER
 from laptop_second_screen.settings import SetupProblem
 from laptop_second_screen.setup import services

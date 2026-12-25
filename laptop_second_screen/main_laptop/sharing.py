@@ -12,7 +12,7 @@ from ..settings import SetupProblem
 from ..status import ON, tell
 from ..video import encoders
 from ..video.pipeline import FULL_COLOUR, H264, H265, Gst, has_picture, problem_with, start, stop
-from .extra_screen import PermissionDenied
+from .portal import PermissionDenied
 
 STOPPED = "stopped"
 CHANGED = "the settings have changed"
