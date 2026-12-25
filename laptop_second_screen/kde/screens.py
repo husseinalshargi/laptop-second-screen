@@ -1,6 +1,5 @@
 """Asks KDE which screens there are, and puts the extra ones beside the others."""
 import json
-import math
 import re
 import subprocess
 import time
@@ -48,7 +47,7 @@ def arrange(sides):
 
     KDE remembers the places for every set of screens, also when the user changes them. So call this whenever a screen
     has come, gone or changed its size. It only moves something for a new set, a new side or a new size.
-    Returns False when it has to be called again, because KDE needs a moment to add or to remove a screen.
+    Returns False when it has to be called again, because KDE is just adding or removing a screen.
     """
     screens = _screens()
     if {found[0] for screen in screens if (found := EXTRA.search(screen["name"]))} != set(sides):
@@ -58,12 +57,7 @@ def arrange(sides):
     own = [screen for screen in screens if screen not in left + right]
 
     known = json.loads(recall("arranged") or "{}")
-    names = " ".join(sorted(screen["name"] for screen in screens))
-
-    # KEEP this. As long as no two extra screens were there together, KDE takes all of them for the same one, and each
-    # one comes up where the last one was.
-    if all(len(NUMBER.findall(key)) < 2 for key in (names, *known)):
-        names = NUMBER.sub("", names)
+    names = _names(screens, known)
     wanted = " | ".join(" ".join(f"{screen['name']} {_size(screen)}" for screen in part)
                         for part in (left, sorted(own, key=lambda screen: screen["name"]), right))
     if known.get(names) == wanted or not own:
@@ -96,16 +90,31 @@ def arrange(sides):
 
     # Look again, to be sure that it worked
     time.sleep(1)
-    now = {screen["name"]: _left_edge(screen) for screen in _screens()}
-    if all(abs(now.get(screen["name"], math.inf) - x) < 2 for screen, x, _y in places):
+    now = _screens()
+    edges = {screen["name"]: _left_edge(screen) for screen in now}
+    same = edges.keys() == {screen["name"] for screen in screens}
+    if same and all(abs(edges[screen["name"]] - x) < 2 for screen, x, _y in places):
         known[names] = wanted
         log("put the extra screens on their sides")
     else:
-        # Nobody knows what KDE has kept, so look at this set again the next time
-        known.pop(names, None)
+        # KEEP forgetting the screens that are there now, too. When one has come or gone in this moment, all of them
+        # have other numbers, so the orders have moved the wrong ones, and KDE remembers that.
+        for unsure in names, _names(now, known):
+            known.pop(unsure, None)
         log("the extra screens could not be moved")
     remember("arranged", json.dumps(known))
-    return True
+    return same
+
+
+def _names(screens, known):
+    """One name for this set of screens. `known` has the names of the other sets."""
+    names = " ".join(sorted(screen["name"] for screen in screens))
+
+    # KEEP this. As long as no two extra screens were there together, KDE takes all of them for the same one, and each
+    # one comes up where the last one was.
+    if all(len(NUMBER.findall(key)) < 2 for key in (names, *known)):
+        names = NUMBER.sub("", names)
+    return names
 
 
 def _screens():

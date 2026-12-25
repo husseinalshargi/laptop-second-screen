@@ -18,11 +18,15 @@ def screen(number, name, x, width=1920, **more):
 class Desktop:
     """A stand-in for KDE. It has screens, and it moves them when somebody tells it to."""
 
-    def __init__(self, *now):
-        self.now, self.orders = list(now), []
+    def __init__(self, *now, soon=None):
+        """`soon` are the screens right after the first look, because one more has come in this moment."""
+        self.now, self.soon, self.orders = list(now), soon, []
 
     def __call__(self, *orders):
-        for order in orders if orders != ("-j",) else ():
+        if orders == ("-j",):
+            seen, self.now, self.soon = self.now, self.soon or self.now, None
+            return json.dumps({"outputs": seen})
+        for order in orders:
             _, number, what, value = order.split(".")
             moved = next(screen for screen in self.now if screen["id"] == int(number))
             if what == "position":
@@ -31,7 +35,7 @@ class Desktop:
             else:
                 moved["priority"] = int(value)
             self.orders.append(order)
-        return json.dumps({"outputs": self.now})
+        return ""
 
     def places(self):
         return {screen["id"]: (screen["pos"]["x"], screen["pos"]["y"]) for screen in self.now}
@@ -147,6 +151,23 @@ class PlaceTest(unittest.TestCase):
         with mock.patch.object(screens, "_kscreen", stubborn):
             screens.arrange({Laptop(1).id: "right"})
         self.assertTrue(self.arrange(Desktop(*both), "left"))
+
+    def test_another_screen_that_comes_in_this_moment(self):
+        """All screens have other numbers then, so the orders move the wrong ones, and KDE remembers that."""
+        def three():
+            return [screen(1, "eDP-1", 1920, priority=1), screen(2, FIRST, 3840), screen(3, SECOND, 0)]
+
+        self.arrange(Desktop(*three()), "right", "left")
+        desktop = Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, SECOND, 1920), soon=three())
+        self.arrange(desktop, None, "left")
+        self.assertEqual(desktop.places(), {1: (1920, 0), 2: (0, 0), 3: (0, 0)})
+        self.assertFalse(self.done, "it has to look again")
+        self.arrange(desktop, "right", "left")
+        self.assertEqual(desktop.places(), {3: (0, 0), 1: (1920, 0), 2: (3840, 0)})
+        self.assertTrue(self.done)
+
+        # KDE has never moved the set from before, so that one needs it, too
+        self.assertTrue(self.arrange(Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, SECOND, 1920)), None, "left"))
 
     def test_with_a_wide_screen_above_the_mouse_can_still_cross_over(self):
         above = {**screen(3, "HDMI-1", 0, 3440, priority=1), "pos": {"x": 0, "y": 0}}
