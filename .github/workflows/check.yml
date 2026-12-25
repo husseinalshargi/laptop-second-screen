@@ -97,6 +97,9 @@ jobs:
           done
           $AS_USER kwriteconfig6 --group General --key font --delete
 
+      - name: Click and type over a picture
+        run: $AS_USER python3 tests/real/mouse_check.py
+
       # The invisible desktop of KDE 6.3 cannot make extra screens. That only works on a real one.
       - name: Use the whole app
         if: ${{ matrix.system != 'debian:13' }}
