@@ -338,6 +338,31 @@ class WindowRuleTest(unittest.TestCase):
             self.assertEqual(self.written(version, f"mine,{APP_ID}", False), [("rules", "mine"), ("count", "1")])
             self.assertEqual(self.written(version, "", True), [("rules", APP_ID), ("count", "1")])
 
+    def test_the_picture_only_has_the_keyboard_while_it_is_needed(self):
+        """KDE jumps to a new window that may have it."""
+        computer = Computer(self)
+        changes.make("second")
+        place = "kwinrulesrc", APP_ID, "acceptfocus"
+        self.assertEqual(computer.kde[place], "false")
+        computer.ran.clear()
+        changes.let_type(False)
+        self.assertEqual(computer.ran, [], "most people never need it")
+        changes.let_type(True)
+        self.assertEqual(computer.kde[place], "true")
+
+        # KDE's window manager can crash in this moment
+        computer.missing.add("kwin")
+        changes.let_type(False)
+        self.assertEqual(computer.kde[place], "false")
+        computer.missing.clear()
+
+        # An update of the app in this moment, and then the end of the connection
+        changes.let_type(True)
+        changes.make("second")
+        self.assertEqual(computer.kde[place], "false")
+        changes.let_type(False)
+        self.assertEqual(computer.kde[place], "false")
+
     def test_new_kde_is_left_alone(self):
         for version in ((6, 8), (6, 10), (7, 0)):
             self.assertEqual(self.written(version, "mine", True), [])

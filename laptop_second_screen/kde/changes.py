@@ -1,6 +1,7 @@
 """What the app reads and changes in KDE's settings, and how it takes that back."""
 import json
 import subprocess
+from contextlib import suppress
 
 from gi.repository import GLib
 
@@ -43,8 +44,25 @@ def make(role):
     for change in changes:
         _write(*change)
     if role == "second":
+        forget("may-type")
         _list_window_rule(True)
         _reload_kwin("loadEffect")
+
+
+def let_type(allowed):
+    """If the picture may have the keyboard, so that its user can type on the main laptop.
+
+    KEEP this away from a picture that is not on the screen yet. KDE jumps to every new window that may have the
+    keyboard. And it needs a moment to read the rule again.
+    """
+    if (recall("may-type") == "yes") == allowed:
+        return
+    remember("may-type", "yes" if allowed else "no")
+    _write("kwinrulesrc", APP_ID, "acceptfocus", "true" if allowed else "false")
+
+    # After a crash, it reads this anyway as soon as it is back
+    with suppress(GLib.Error):
+        _reconfigure()
 
 
 def take_back(role):
@@ -135,8 +153,13 @@ def _write(file, group, key, value):
     subprocess.run(["kwriteconfig6", "--notify", "--file", file, "--group", group, "--key", key, value], check=True)
 
 
-def _reload_kwin(effect_command):
+def _reconfigure():
     """Makes KWin, KDE's window manager, read its settings again."""
-    effect = GLib.Variant("(s)", ("hidecursor",))
     call(session_bus(), "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure")
+
+
+def _reload_kwin(effect_command):
+    """The same, and it also starts or stops the effect."""
+    effect = GLib.Variant("(s)", ("hidecursor",))
+    _reconfigure()
     call(session_bus(), "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", effect_command, effect)

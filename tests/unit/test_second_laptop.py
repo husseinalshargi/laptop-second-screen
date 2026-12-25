@@ -8,6 +8,8 @@ from laptop_second_screen.second_laptop import picture, service, showing
 from laptop_second_screen.settings import SetupProblem
 from laptop_second_screen.status import BREAK, FOUND, WAITING
 
+WATCH = showing._watch
+
 
 class LoopTest(unittest.TestCase):
     """Runs the real loop. Each story says what one visit of the main laptop does."""
@@ -19,7 +21,8 @@ class LoopTest(unittest.TestCase):
         patches = {"STOP": self.stop, "log": mock.Mock(), "tell": lambda *words: self.told.append(words),
                    "session_bus": mock.Mock(), "Announcement": mock.Mock(), "show": self.show,
                    "Picture": lambda bus: self.picture, "Door": lambda laptop: mock.Mock(next_guest=self.next_guest),
-                   "decoders": mock.Mock(find_working=lambda: {"h264": "decoder"}), "pipeline": mock.Mock()}
+                   "decoders": mock.Mock(find_working=lambda: {"h264": "decoder"}), "pipeline": mock.Mock(),
+                   "changes": mock.Mock()}
         patch = mock.patch.multiple(service, **patches)
         patch.start()
         self.addCleanup(patch.stop)
@@ -131,6 +134,15 @@ class PictureTest(unittest.TestCase):
         self.picture.take("another player")
         self.mocks["screens"].turn_on.assert_called_once()
 
+    def test_the_line_to_kde_goes_after_the_player(self):
+        """The window of the player is on it."""
+        ended = []
+        self.mocks["stop"].side_effect = ended.append
+        self.picture.take("player", mock.Mock(close=lambda: ended.append("ears")))
+        ended.clear()
+        self.picture.take("another player")
+        self.assertEqual(ended, ["player", "ears"])
+
     def test_the_laptop_only_stays_awake_for_a_picture(self):
         asked = lambda: [call.args[4] for call in picture.call.mock_calls]  # noqa: E731
         self.picture.take("player")
@@ -149,13 +161,14 @@ class ShowTest(unittest.TestCase):
         self.link = mock.Mock(next_message=mock.Mock(return_value={"kind": "h265", "name": "study"}))
         patch = mock.patch.multiple(
             showing, start=mock.DEFAULT, stop=mock.DEFAULT, decoders=mock.DEFAULT, _watch=mock.DEFAULT,
-            changes=mock.Mock(has_desktop=lambda: True), own_screen=lambda: ("eDP-1", [1366, 768]),
+            changes=mock.Mock(has_desktop=lambda: True), own_screen=lambda: ("eDP-1", [1366, 768], [1366, 768]),
             time=mock.Mock(monotonic=lambda: self.now))
         self.now, self.mocks = 1000.0, patch.start()
         self.addCleanup(patch.stop)
 
     def show(self):
-        return showing.show(mock.Mock(), self.link, mock.Mock(), self.able, mock.Mock())
+        """The picture never comes, because the stand-in for watching the player does nothing."""
+        return showing.show(mock.Mock(), self.link, mock.Mock(), self.able, picture.Picture(mock.Mock()))
 
     def break_after(self, seconds):
         def broken(*_words):
@@ -171,6 +184,39 @@ class ShowTest(unittest.TestCase):
 
         # With a monitor beside it, KDE would take the screen where the mouse is, and maybe that one has another size
         self.mocks["decoders"].show.assert_called_with("decoder", "eDP-1")
+
+    def test_it_only_listens_to_the_mouse_when_the_main_laptop_wants_that(self):
+        with mock.patch.object(showing, "Ears") as ears:
+            # A main laptop with version 1.0 does not say anything about it
+            self.show()
+            self.assertFalse(ears.called)
+            self.link.next_message.return_value |= {"control": True, "size": [1920, 1080]}
+            self.show()
+        ears.assert_called_once_with(self.link, [1366, 768], [1920, 1080])
+        self.assertIs(self.mocks["start"].call_args.kwargs["before"], ears.return_value.lend_line)
+        ears.return_value.close.assert_called_once()
+
+    def test_the_line_to_kde_also_goes_when_the_player_does_not_start(self):
+        self.link.next_message.return_value |= {"control": True, "size": [1920, 1080]}
+        self.mocks["start"].side_effect = RuntimeError("no decoder")
+        with mock.patch.object(showing, "Ears") as ears:
+            self.assertRaises(RuntimeError, self.show)
+        ears.return_value.close.assert_called_once()
+
+    def test_a_missing_library_for_the_mouse_does_not_take_the_picture_away(self):
+        self.link.next_message.return_value |= {"control": True, "size": [1920, 1080]}
+        with mock.patch.object(showing, "Ears", side_effect=RuntimeError("a library is missing")), \
+             mock.patch.object(showing, "log") as log:
+            self.show()
+        self.assertTrue(self.mocks["_watch"].called and log.called)
+
+    def test_when_kde_closes_the_line_the_picture_starts_again(self):
+        """The window of the picture is on it. Nobody else says that it is gone."""
+        ears, player = mock.Mock(works=lambda: False), mock.Mock()
+        with mock.patch.multiple(showing, handle_events=mock.DEFAULT, problem_with=lambda player: None,
+                                 Gio=mock.DEFAULT), mock.patch.object(showing.STOP, "wait"):
+            reason = WATCH(self.link, mock.Mock(), player, ears, mock.Mock())
+        self.assertIn("KDE", reason)
 
     def test_a_kind_that_breaks_at_once_is_not_offered_again(self):
         self.break_after(1)

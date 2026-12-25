@@ -3,6 +3,8 @@ import os
 import tempfile
 from unittest import mock
 
+from gi.repository import GLib
+
 from laptop_second_screen import files
 from laptop_second_screen.kde import changes
 from laptop_second_screen.setup import install, old_version, packages, placing, services
@@ -35,6 +37,7 @@ class Computer:
                                           _kde_knows_the_keys=lambda: False),
                       mock.patch.multiple(packages, prepare=lambda: None, are_there=lambda: True),
                       mock.patch.multiple(changes, kde_version=lambda: (6, 8), _reload_kwin=lambda command: None,
+                                          _reconfigure=self.reconfigure,
                                           _desktop_ids=lambda: ["one"], _create_desktop=lambda: None),
                       mock.patch.multiple(placing, own_path=lambda: APP, settle=lambda: None),
                       mock.patch.object(install, "own_path", lambda: APP),
@@ -49,6 +52,10 @@ class Computer:
         self.ran.append(" ".join(command))
         answer = getattr(self, f"_{command[0]}", lambda words: "")(command[1:])
         return mock.Mock(returncode=0 if answer is not None else 1, stdout=answer, stderr="")
+
+    def reconfigure(self):
+        if "kwin" in self.missing:
+            raise GLib.Error("The name org.kde.KWin was not provided by any .service files")
 
     def files(self):
         """All files that the app has made, without the folder."""

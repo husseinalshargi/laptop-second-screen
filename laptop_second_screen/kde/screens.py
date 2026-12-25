@@ -15,13 +15,15 @@ NUMBER = re.compile(r"\.Laptop\d+\b")
 
 
 def own_screen():
-    """The name of this laptop's main screen, and its size in pixels."""
+    """The name of this laptop's main screen, its size in pixels, and the size that a window has when it fills it."""
     own = _screens()
     if not own:
-        return "", [1920, 1080]
+        return "", [1920, 1080], [1920, 1080]
+    name, size, scale = own[0]["name"], own[0]["size"], own[0].get("scale", 1)
 
     # Video needs even numbers
-    return own[0]["name"], [own[0]["size"]["width"] // 2 * 2, own[0]["size"]["height"] // 2 * 2]
+    pixels = [size["width"] // 2 * 2, size["height"] // 2 * 2]
+    return name, pixels, [size["width"] / scale, size["height"] / scale]
 
 
 def turn_on():
