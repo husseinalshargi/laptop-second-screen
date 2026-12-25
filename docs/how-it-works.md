@@ -18,6 +18,10 @@ sequenceDiagram
         K->>M: a new picture
         M->>S: the picture as video
     end
+    opt the user of the main laptop has allowed it
+        S->>M: the mouse goes this far, a click, a key
+        M->>K: please do the same
+    end
     Note over M,S: both send a heartbeat every second
 ```
 
@@ -26,6 +30,18 @@ extra screen stays open, so no window moves, and the second laptop keeps the las
 the main laptop goes on looking.
 
 A laptop that is turned off says goodbye. Then nobody waits for it.
+
+## Clicking and typing from the second laptop
+
+It is off until the user turns the switch in the settings on. Then KDE asks once more, because this is a permission of its
+own.
+
+For KDE, the second laptop is then one more mouse and one more keyboard. So there is one pointer for both laptops, it can go
+to all screens, and keys go to the window that is in use. The second laptop only listens over the picture. Its own pointer
+is hidden and stays in its place.
+
+Clicks and keys do not wait for the pictures. The thread that reads from the network passes them on right away. As long as
+a key is down, the second laptop keeps saying that it is there. When the network hangs, the main laptop lets go of the key.
 
 ## The whole app
 
@@ -60,8 +76,8 @@ app that does one of them turns the laptops of the other mode off.
 
 | Folder | What is in it |
 |---|---|
-| `main_laptop/` | the service that looks for the second laptop, asks KDE for the extra screen and sends its picture |
-| `second_laptop/` | the service that waits for the main laptop and shows the picture |
+| `main_laptop/` | the service that looks for the second laptop, asks KDE for the extra screen and sends its picture. `hand.py` clicks and types for the second laptop. |
+| `second_laptop/` | the service that waits for the main laptop and shows the picture. `ears.py` hears the mouse and the keyboard over it. |
 | `network/` | the encrypted connection, the pairing code, and how the laptops find each other |
 | `video/` | the encoders and decoders, and the fix for pink blocks |
 | `kde/` | the screens of KDE, and the settings that the app changes |
@@ -92,6 +108,12 @@ Comments that start with `KEEP` mark these places in the code.
 | the goodbye, and that the other laptop closes first after it | the other laptop looks at an old picture for 20 seconds |
 | only the text of an error, not the error itself | about 90 MB of graphics memory stay behind after every connection |
 | the wish of the recorder, and the look at the screen before it starts | when the screen is gone, it can record the camera |
+| the check of every click and key on the main laptop | the other laptop can send anything into KDE |
+| forgetting what the second laptop did while KDE was still asking | old clicks and keys happen minutes later, all at once |
+| how far the mouse goes, and not where it is | it cannot leave the extra screen |
+| only one lock for the second laptop's own pointer | KDE closes the line, and the picture is gone |
+| no keyboard for a picture that is not on the screen yet | KDE jumps to the picture |
+| giving libei's events back | KDE never answers, and no click arrives |
 | `KillMode=process` in the service | an old mount stays behind after every stop |
 | the window rule list away from KDE 6.8 and newer | KDE deletes the user's own window rules |
 | only texts between the window and its service | the window does not work in KDE before 6.8 |
@@ -105,6 +127,7 @@ This is what the app uses from KDE, and what still works when one of them breaks
 | From KDE | For what | When it breaks |
 |---|---|---|
 | the ScreenCast portal | the extra screen | there is no extra screen, and the window says why |
+| the RemoteDesktop portal and libei | clicking and typing from the second laptop | the picture goes on, and the log says why |
 | `kscreen-doctor` | the side of the extra screen | it appears where KDE puts it |
 | window rules, virtual desktops and effects of KWin | the picture's own place on the second laptop | the picture is a normal full screen window |
 | `kwriteconfig6`, `kreadconfig6` | the settings of KDE that the app changes | the installation says so |
@@ -125,6 +148,7 @@ The window depends on KDE the most, so nothing else needs it. Every Monday, GitH
 |---|---|
 | SRT for the video | it got stuck after the first lost packet, while the other connection stayed fine |
 | KRdp, KDE's own remote desktop | it never sends the mouse pointer for an extra screen |
+| the portal's own calls for the mouse and the keyboard | they swap up and down, a step of the wheel is only one pixel, and they need five times more of the processor |
 | `vah264lpenc`, Intel's H.264 encoder that saves power | it can crash the graphics chip |
 | the portal's own connection to the pictures | some versions of the portal hang for ever then, and no app can share a screen |
 | a KWin script to place the window | it took the keyboard away from the window in use |

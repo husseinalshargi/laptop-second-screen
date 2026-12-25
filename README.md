@@ -18,6 +18,7 @@ It appears by itself when both laptops are on.
 - **A real extra screen.** Drag windows to it, and put it on the left or right, like any monitor.
 - **Nothing to do every day.** Turn the second laptop on and the screen is there. Turn it off and it is gone.
 - **Patient.** When the network stops for a few seconds, the screen and your windows stay where they are.
+- **Work from both sides.** If you want, the mouse and the keyboard of the second laptop also work for the main one.
 - **More than one.** Add as many laptops as you have. Each one has its own switch.
 - **Sharp text.** It sends full colour and the exact size of the second laptop's screen.
 - **Private.** Everything stays inside your own network and is encrypted.
@@ -84,10 +85,16 @@ A laptop either shares or receives. When you change that, the laptops of the oth
 | Turn a laptop on or off | click its switch, or the laptop itself |
 | Turn all of them on or off | press <kbd>Meta</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> on either laptop |
 | Put a screen on the other side | click the three dots next to the switch |
+| Click and type from the second laptop | click the gear and turn on "Can click and type here" |
 | Change the keys or the picture quality, or do not start it when you sign in | click the gear |
 
 On the second laptop, the picture has its own virtual desktop called "Second screen". Your own windows stay on the other
 one, so you can still use that laptop.
+
+When the second laptop may click and type, it is like one more mouse and keyboard of the main laptop, so everybody who sits
+there can use the main laptop. There is one pointer for both. Push it over the edge to get to the next screen, and click
+into a window before you type. The <kbd>Meta</kbd> key and KDE's own shortcuts stay with the second laptop, so you can
+always go back to its own desktop.
 
 To update the app, download it again and open it on both laptops. They stay paired.
 
@@ -133,6 +140,14 @@ so the app turns that off. Turn on Do Not Disturb before a call.
 **KDE asks for permission every time**
 
 The tick at the bottom of its question was off. Leave it on the next time.
+
+**The second laptop does not click or type**
+
+Both laptops need version 1.1 or newer. And KDE's question may still be open on the main laptop.
+
+**KDE asks every time if the second laptop may click and type**
+
+The KDE of Debian 13 cannot remember the answer. Turn the switch off if you do not need it.
 
 **KDE asks again and again, but no screen comes**
 
