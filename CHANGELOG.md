@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.0
+
+- **The second laptop can click and type.** Turn that on in the settings of the main laptop, behind the gear, and allow
+  it in KDE. Then its mouse and its keyboard work like one more mouse and keyboard of the main laptop, on all screens.
+  Both laptops need this version for it.
+- With two second laptops, both screens could end up on the same place when the laptops came at the same moment.
+- Debian and Kubuntu may ask for your password once after this update, because the app needs one more small package.
+
 ## 1.0.2
 
 This one is the result of a long search for bugs.
