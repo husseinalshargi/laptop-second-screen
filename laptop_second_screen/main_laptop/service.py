@@ -11,7 +11,8 @@ from ..network.link import PATIENCE
 from ..settings import SetupProblem
 from ..status import BREAK, PROBLEM, STARTING, WAITING, tell
 from ..video import pipeline
-from .extra_screen import ExtraScreen, PermissionDenied
+from .extra_screen import ExtraScreen
+from .portal import PermissionDenied
 from .sharing import CHANGED, ENDED_BY_USER, share
 
 # Seconds between two looks for the second laptop

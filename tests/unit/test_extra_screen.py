@@ -6,8 +6,9 @@ from unittest import mock
 from gi.repository import GLib
 
 from laptop_second_screen import dbus
-from laptop_second_screen.main_laptop import extra_screen
-from laptop_second_screen.main_laptop.extra_screen import ExtraScreen, PermissionDenied
+from laptop_second_screen.main_laptop import extra_screen, portal
+from laptop_second_screen.main_laptop.extra_screen import ExtraScreen
+from laptop_second_screen.main_laptop.portal import PermissionDenied
 from laptop_second_screen.status import ASKING
 
 SCREEN = {"streams": [(42, {})], "restore_token": "new permission"}
@@ -19,7 +20,15 @@ class Portal:
     def __init__(self):
         # How long the user needs, what comes then, and everything that was asked
         self.seconds, self.answer, self.calls = 0, (0, SCREEN), []
-        self._listening = {}
+        self._listening, self._guards = {}, {}
+
+    def watch(self, _bus, name, _flags, _appeared, vanished):
+        self._guards[name] = vanished
+
+    def crash(self):
+        """KDE's part of the portal is gone. The other part then says the same as after a click of the user."""
+        self._guards["org.freedesktop.impl.portal.desktop.kde"]()
+        self.close_screen()
 
     def get_unique_name(self):
         return ":1.7"
@@ -35,7 +44,7 @@ class Portal:
         words = arguments.unpack() if arguments else ()
         self.calls.append(method if method != "Close" else f"Close {path.split('/')[-1][:6]}")
         if method in ("CreateSession", "SelectSources", "Start"):
-            path = f"{extra_screen.PATH}/request/1_7/{words[-1]['handle_token']}"
+            path = f"{portal.PATH}/request/1_7/{words[-1]['handle_token']}"
             result = {"CreateSession": (0, {"session_handle": "/session"}), "SelectSources": (0, {})}
             GLib.timeout_add(int(self.seconds * 1000) if method == "Start" else 0, self._say, path,
                              result.get(method, self.answer))
@@ -61,9 +70,10 @@ class ExtraScreenTest(unittest.TestCase):
     def setUp(self):
         self.memory, self.portal, self.link = {}, Portal(), mock.Mock()
         laptop = mock.Mock(recall=lambda name: self.memory.get(name, ""), remember=self.memory.__setitem__)
-        for patch in (mock.patch.object(extra_screen.Gio, "bus_watch_name_on_connection"),
-                      mock.patch.object(extra_screen.Gio, "bus_unwatch_name"),
-                      mock.patch.multiple(extra_screen, AT_ONCE=0.3, tell=mock.DEFAULT,
+        for patch in (mock.patch.object(portal.Gio, "bus_watch_name_on_connection", self.portal.watch),
+                      mock.patch.object(portal.Gio, "bus_unwatch_name"),
+                      mock.patch.object(portal, "AT_ONCE", 0.3),
+                      mock.patch.multiple(extra_screen, tell=mock.DEFAULT,
                                           _line_to_pipewire=self.portal.line_to_pipewire)):
             self.mocks = patch.start()
             self.addCleanup(patch.stop)
@@ -98,9 +108,13 @@ class ExtraScreenTest(unittest.TestCase):
 
     def test_a_kde_that_hangs_is_explained(self):
         self.portal.call_sync = mock.Mock(side_effect=GLib.Error("Timeout was reached"))
-        with mock.patch.object(extra_screen, "log") as log:
+        with mock.patch.object(portal, "log") as log:
             self.assertRaisesRegex(RuntimeError, r"KDE did not answer \(CreateSession\)", self.open)
         self.assertIn("Timeout was reached", log.call_args[0][0])
+
+    def test_a_kde_that_cannot_do_it_is_explained(self):
+        self.portal.answer = 2, {}
+        self.assertRaisesRegex(RuntimeError, r"KDE could not make the extra screen \(Start\)", self.open)
 
     def test_when_the_second_laptop_leaves_kde_stops_asking(self):
         self.portal.seconds = 60
@@ -123,18 +137,21 @@ class ExtraScreenTest(unittest.TestCase):
         self.assertTrue(self.screen.has_ended())
         self.assertFalse(self.screen.has_crashed())
 
-    def test_a_crash_of_pipewire_is_not_the_user(self):
+    def test_a_crash_is_not_the_user(self):
         """KDE then closes the screen with the same words."""
-        self.open()
-        self.portal.pipewire.close()
-        self.portal.close_screen()
-        self.assertTrue(self.screen.has_crashed())
-        self.assertFalse(self.screen.has_ended())
+        def crash_of_pipewire():
+            self.portal.pipewire.close()
+            self.portal.close_screen()
 
-        # Everything starts from the beginning with a new screen
-        self.screen.close()
-        self.open()
-        self.assertFalse(self.screen.has_ended() or self.screen.has_crashed())
+        for crash in self.portal.crash, crash_of_pipewire:
+            with self.subTest(crash.__name__):
+                self.open()
+                self.assertFalse(self.screen.has_ended() or self.screen.has_crashed())
+                crash()
+                self.assertTrue(self.screen.has_crashed())
+                self.assertFalse(self.screen.has_ended())
+                self.screen.close()
+                self.assertFalse(self.screen.has_ended() or self.screen.has_crashed())
 
     def test_the_same_screen_stays_after_a_break(self):
         self.open()
