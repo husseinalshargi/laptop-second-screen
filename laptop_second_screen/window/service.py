@@ -20,6 +20,7 @@ INTERFACE = f"""<node><interface name="{APP_ID}">
   <method name="Remove"><arg name="number" type="s" direction="in"/></method>
   <method name="Autostart"><arg name="on" type="s" direction="in"/></method>
   <method name="Quality"><arg name="mbit" type="s" direction="in"/></method>
+  <method name="Control"><arg name="on" type="s" direction="in"/></method>
   <method name="Arrange"/>
 </interface></node>"""
 

@@ -50,7 +50,7 @@ TestCase {
 
     // What the app's service says to the window
     function tell(laptops, more = {}) {
-        const desk = Object.assign({ page: "share", code: "", keys: "Meta+Shift+P", autostart: true, quality: 25,
+        const desk = Object.assign({ page: "share", code: "", keys: "Meta+Shift+P", autostart: true, quality: 25, control: false,
                                      version: "1.0", laptops }, more);
         service.show(desk);
         service.seen = JSON.stringify(desk);
@@ -240,10 +240,22 @@ TestCase {
         verify(see("Start the second screen").checked);
         tell([kitchen], { autostart: false });
         verify(!see("Start the second screen").checked);
+        click("Can click and type here");
+        compare(service.asked[1], "Control on");
+        verify(!see("Can click and type here").checked);
+        tell([kitchen], { control: true });
+        verify(see("Can click and type here").checked);
         click("Best, up to 50 Mbit/s");
-        compare(service.asked[1], "Quality 50");
+        compare(service.asked[2], "Quality 50");
         click("Done");
         see("kitchen");
+    }
+
+    function test_settings_of_a_laptop_that_receives() {
+        open([laptop(1, "study", "right", "on", "On", "second")], { page: "receive" });
+        click("Settings");
+        see("Start the second screen");
+        verify(!find("Can click and type here"), "only the laptop that shares can allow this");
     }
 
     function test_names_are_only_text() {

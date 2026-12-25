@@ -15,6 +15,7 @@ Item {
     property string keys: ""
     property bool autostart: false
     property int quality: 0
+    property bool control: false
     property string version: ""
     property alias laptops: laptops
     property string seen: ""
@@ -62,6 +63,7 @@ Item {
         keys = desk.keys;
         autostart = desk.autostart;
         quality = desk.quality;
+        control = desk.control;
         version = desk.version;
         for (let at = laptops.count - 1; at >= 0; --at) {
             if (!desk.laptops.some(laptop => laptop.number === laptops.get(at).number)) {

@@ -172,6 +172,19 @@ class DeskTest(unittest.TestCase):
         self.desk.add()
         self.assertEqual(Laptop(2).settings()["max_mbit"], 50)
 
+    def test_the_second_laptops_may_only_click_after_the_switch(self):
+        for number in 1, 2:
+            self.desk.add()
+            self.meet(number)
+        self.assertFalse(self.desk.look()["control"])
+        self.desk.control("on")
+        self.assertTrue(self.desk.look()["control"])
+        for number in 1, 2:
+            self.assertIn(f"systemctl --user --quiet kill --kill-whom=main --signal=USR1 {Laptop(number).service}",
+                          self.computer.ran)
+        self.desk.control("off")
+        self.assertFalse(self.desk.look()["control"])
+
     def test_when_adding_a_laptop_fails_there_is_no_code(self):
         with mock.patch.object(desk.services, "add", side_effect=OSError("the disk is full")):
             self.assertRaises(OSError, self.desk.add)

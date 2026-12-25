@@ -6,7 +6,7 @@ from ..kde import screens
 from ..kde.changes import toggle_keys
 from ..laptops import Laptop, all_laptops, new_laptop
 from ..network import pairing
-from ..settings import DEFAULTS, SetupProblem
+from ..settings import DEFAULTS, SetupProblem, others_may_click
 from ..setup import services
 
 # What the window says under a laptop
@@ -52,6 +52,7 @@ class Desk:
             "keys": toggle_keys(),
             "autostart": services.starts_with_desktop(),
             "quality": _quality(),
+            "control": others_may_click(),
             "version": __version__,
         }
 
@@ -103,6 +104,9 @@ class Desk:
             if laptop.role() == "main" and laptop.settings()["max_mbit"] != int(mbit):
                 laptop.save(max_mbit=int(mbit))
                 services.use_new_settings(laptop)
+
+    def control(self, on):
+        services.let_others_click(on == "on")
 
     def move(self, number, side):
         """The extra screen belongs on the other side now. arrange() moves it."""

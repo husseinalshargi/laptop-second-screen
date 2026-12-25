@@ -71,7 +71,7 @@ class Service:
         self._name = self._name or self._come()
         code = "K7QM-2XRD-9HTB" if any(it["name"] == "" and it["role"] == "main" for it in laptops) else ""
         self._text = json.dumps({"page": page, "code": code, "keys": "Meta+Shift+P", "autostart": True,
-                                 "quality": 25, "version": "1.0", "laptops": laptops})
+                                 "quality": 25, "control": False, "version": "1.0", "laptops": laptops})
         self._answer()
         return wait(10, lambda: self._waiting)
 
