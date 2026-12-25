@@ -21,16 +21,17 @@ class Picture:
 
     def __init__(self, bus):
         self._bus = bus
-        self._player = self._ticket = None
+        self._player = self._ears = self._ticket = None
         self._too_late = math.inf
 
     def comes_from(self, player):
-        return player is self._player
+        """Never true for None, also when there is no picture."""
+        return player is not None and player is self._player
 
-    def take(self, player):
-        """This player shows its first picture now, so the one from before the break can go."""
-        stop(self._player)
-        self._player, self._too_late = player, math.inf
+    def take(self, player, ears=None):
+        """This player shows its first picture now, so the one from before the break can go. `ears` listen over it."""
+        self._end_player()
+        self._player, self._ears, self._too_late = player, ears, math.inf
         self._ticket = self._ticket or _stay_awake(self._bus)
 
     def wait(self):
@@ -48,12 +49,19 @@ class Picture:
             tell(WAITING)
 
     def close(self):
-        stop(self._player)
-        self._player, self._too_late = None, math.inf
+        self._end_player()
+        self._too_late = math.inf
         if self._ticket:
             with suppress(GLib.Error):
                 call(self._bus, *AWAKE, "UnInhibit", GLib.Variant("(u)", (self._ticket,)))
             self._ticket = None
+
+    def _end_player(self):
+        # KEEP this order, because the window of the player is on the line of the ears
+        stop(self._player)
+        if self._ears:
+            self._ears.close()
+        self._player = self._ears = None
 
 
 def _stay_awake(bus):

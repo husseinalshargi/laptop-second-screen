@@ -3,6 +3,7 @@ from gi.repository import GLib
 
 from .. import APP_ID, STOP, log
 from ..dbus import session_bus
+from ..kde import changes
 from ..network.finder import PORT, Announcement
 from ..settings import SetupProblem
 from ..status import BREAK, FOUND, WAITING, tell
@@ -26,6 +27,8 @@ def run(laptop):
         # KEEP this kind of error. Then systemd tries it again, and it works as soon as the port is free.
         raise RuntimeError(f"Port {PORT} is in use. Maybe another user is still signed in "
                            "and has this app too.") from None
+    # After a crash, KDE may still have this from the last time
+    changes.let_type(False)
     picture, announcement, able = Picture(bus), Announcement(), {}
     log("waiting for the main laptop")
     tell(WAITING)

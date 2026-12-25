@@ -33,9 +33,13 @@ def prepare():
     Gst.init(None)
 
 
-def start(description):
-    """Builds a pipeline from a list of steps and starts it. Raises an error if that does not work."""
+def start(description, before=lambda pipeline: None):
+    """Builds a pipeline from a list of steps and starts it. Raises an error if that does not work.
+
+    `before` can change the pipeline right before the start.
+    """
     pipeline = Gst.parse_launch(" ! ".join(description))
+    before(pipeline)
 
     # KEEP this clock. PipeWire's own one goes back to zero when its session manager restarts, and then all pictures
     # come as late as the screen has been on.
