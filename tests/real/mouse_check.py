@@ -81,10 +81,9 @@ def run_checks(both):
     turned = [["scroll", 0, 7.5], ["scroll", -3, 0], ["wheel", 0, 120], ["wheel", -240, 0], ["wheel", 0, -30]]
     check("scrolling with a touchpad and with a wheel", both.do(*turned) == turned, both.heard)
 
-    # The user has clicked into the picture, so KDE holds the pointer
-    place = mouse()
-    both.do(["move", 40, 40])
-    check("the pointer of the second laptop stays in its place now", mouse() == place, mouse())
+    check("nobody sees the pointer of the second laptop over the picture", not pointer_is_visible())
+    both.do(["move", 5000, 0])
+    check("and it does not go to the monitor beside it", mouse()[0] < 1920, mouse())
     both.do(["key", LETTER, True], ["button", LEFT, True])
     both.hand.close()
     pressed = ["key", LETTER, False], ["button", LEFT, False]
@@ -94,15 +93,20 @@ def run_checks(both):
     # The same happens when the user looks at a text terminal
     both.start()
     check("the mouse can go and come back", wait_until(lambda: both.do(["move", 1, 0]), 20))
-    both.do(["move", 40, 40])
-    check("and its pointer still stays", mouse() == place, mouse())
+    check("and its pointer is still hidden", not pointer_is_visible())
+
+    # The connection is gone, but the old picture is still there
+    both.ears.give_mouse_back()
+    check("then the user sees it again", wait_until(pointer_is_visible, 3))
+    both.do(["move", 5000, 0])
+    check("and it can go everywhere", mouse()[0] >= 1920, mouse())
 
 
 if __name__ == "__main__":
     if not FOLDER:
-        sys.exit(None if run_inside(__file__) else "NOT PASSED")
+        sys.exit(None if run_inside(__file__, screens=2) else "NOT PASSED")
     import whole_desktop
-    from whole_desktop import mouse, wait_until
+    from whole_desktop import mouse, pointer_is_visible, wait_until
 
     from laptop_second_screen.main_laptop.hand import Hand
     from laptop_second_screen.second_laptop.ears import Ears

@@ -196,6 +196,16 @@ class ShowTest(unittest.TestCase):
         self.assertIs(self.mocks["start"].call_args.kwargs["before"], ears.return_value.lend_line)
         ears.return_value.close.assert_called_once()
 
+    def test_the_user_gets_the_mouse_back_before_the_video_ends(self):
+        """KDE goes on with the pointer of a window that is gone, and the one of the picture is invisible."""
+        self.link.next_message.return_value |= {"control": True, "size": [1920, 1080]}
+        done = []
+        self.mocks["stop"].side_effect = lambda player: done.append("the video ends")
+        with mock.patch.object(showing, "Ears") as ears:
+            ears.return_value.give_mouse_back.side_effect = lambda: done.append("the mouse is back")
+            self.show()
+        self.assertEqual(done, ["the mouse is back", "the video ends"])
+
     def test_the_line_to_kde_also_goes_when_the_player_does_not_start(self):
         self.link.next_message.return_value |= {"control": True, "size": [1920, 1080]}
         self.mocks["start"].side_effect = RuntimeError("no decoder")

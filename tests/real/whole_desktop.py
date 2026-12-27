@@ -199,6 +199,24 @@ def mouse():
     return tuple(json.loads(tell_kwin("print(JSON.stringify([workspace.cursorPos.x, workspace.cursorPos.y]));")))
 
 
+def pointer_is_visible():
+    """If somebody in front of the screen can see the mouse. Nothing else may move there."""
+    return _photo(with_pointer=True) != _photo(with_pointer=False)
+
+
+def _photo(with_pointer):
+    """A small picture of the place where the mouse is. KWin sends it through a pipe."""
+    x, y = mouse()
+    ours, its = os.pipe()
+    options = {"include-cursor": GLib.Variant("b", with_pointer)}
+    question = GLib.Variant("(iiuua{sv}h)", (int(x) - 50, int(y) - 50, 100, 100, options, 0))
+    answer, _ = Gio.bus_get_sync(Gio.BusType.SESSION).call_with_unix_fd_list_sync(
+        "org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureArea", question, None, 0, 5000,
+        Gio.UnixFDList.new_from_array([its]), None)
+    with open(ours, "rb") as pipe:
+        return pipe.read(answer.unpack()[0]["stride"] * 100)
+
+
 class Question:
     """A window with a text field on the extra screen of the first laptop. Another window has the keyboard."""
 

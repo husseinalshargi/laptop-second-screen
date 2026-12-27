@@ -49,6 +49,13 @@ class Ears:
         """False when KDE has closed the line. Then the window of the picture is gone, too."""
         return self._line.works()
 
+    def give_mouse_back(self):
+        """The connection is gone, so the user sees the own pointer of this laptop again, also over the old picture.
+
+        KEEP this before the end of the video. KDE keeps the pointer of a window that is gone, and this one has none.
+        """
+        self._line.show_pointer()
+
     def close(self):
         """KEEP this after the end of the video, because its window needs our line."""
         self._line.close()

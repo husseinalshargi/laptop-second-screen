@@ -11,7 +11,7 @@ import whole_desktop
 from invisible_desktop import FOLDER, passed
 from two_desktops import IS_SECOND, read, run_both, write
 from user import User
-from whole_desktop import ID, Question, extra_screen, mouse, wait_until
+from whole_desktop import ID, Question, extra_screen, mouse, pointer_is_visible, real_systemctl, wait_until
 
 FAILED = []
 
@@ -56,7 +56,13 @@ def let_it_click(app):
     question.close()
     write("come here")
     check("its mouse goes on to the main laptop's own screen", wait_until(lambda: mouse()[0] < 1920), mouse())
-    write("thank you")
+
+    # The main laptop hangs, so it says no goodbye
+    real_systemctl("kill", "--signal=STOP", f"app-{ID}.Laptop1.service")
+    write("it hangs")
+    read("the mouse is back")
+    real_systemctl("kill", "--signal=CONT", f"app-{ID}.Laptop1.service")
+    read("the picture is back")
 
 
 def click(app):
@@ -69,10 +75,17 @@ def click(app):
     user.click()
     user.type("hi\n")
     read("come here")
-    place = mouse()
+    check("nobody sees its own mouse over the picture", not pointer_is_visible())
     user.move(-1920, 0)
-    read("thank you")
-    check("but nothing on this desktop moves", mouse() == place, mouse())
+    read("it hangs")
+    check("over an old picture, the user has the mouse back", wait_until(pointer_is_visible, 15))
+    place = mouse()
+    user.move(30, 30)
+    check("and it moves", mouse() != place, mouse())
+    write("the mouse is back")
+    check("the picture comes back after a break", wait_until(lambda: app.laptop(1)["doing"] == "on", 40))
+    check("then its own mouse is hidden again", wait_until(lambda: not pointer_is_visible(), 5))
+    write("the picture is back")
 
 
 def on_the_second_laptop(app):

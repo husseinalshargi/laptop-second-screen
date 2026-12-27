@@ -55,6 +55,9 @@ def show(laptop, link, bus, able, picture):
             del able[kind]
         raise
     finally:
+        if ears:
+            ears.give_mouse_back()
+
         # The last picture stays, but KDE would jump to the next one
         changes.let_type(False)
         if not picture.comes_from(player):
