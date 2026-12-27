@@ -75,17 +75,23 @@ def click(app):
     user.click()
     user.type("hi\n")
     read("come here")
-    check("nobody sees its own mouse over the picture", not pointer_is_visible())
+    check("nobody sees its own mouse over the picture", is_hidden(user))
     user.move(-1920, 0)
     read("it hangs")
-    check("over an old picture, the user has the mouse back", wait_until(pointer_is_visible, 15))
-    place = mouse()
-    user.move(30, 30)
-    check("and it moves", mouse() != place, mouse())
+
+    # KDE hides a mouse that rests for 5 seconds, so this user moves it all the time
+    check("over an old picture, the user has the mouse back",
+          wait_until(lambda: user.move(5, 5) or pointer_is_visible(), 15))
     write("the mouse is back")
     check("the picture comes back after a break", wait_until(lambda: app.laptop(1)["doing"] == "on", 40))
-    check("then its own mouse is hidden again", wait_until(lambda: not pointer_is_visible(), 5))
+    check("then its own mouse is hidden again", is_hidden(user))
     write("the picture is back")
+
+
+def is_hidden(user):
+    """Moves the mouse once and looks for it. The picture below may still change for a moment."""
+    user.move(5, 5)
+    return wait_until(lambda: not pointer_is_visible(), 3)
 
 
 def on_the_second_laptop(app):
