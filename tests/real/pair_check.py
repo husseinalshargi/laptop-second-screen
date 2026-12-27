@@ -82,6 +82,7 @@ def click(app):
     # KDE hides a mouse that rests for 5 seconds, so this user moves it all the time
     check("over an old picture, the user has the mouse back",
           wait_until(lambda: user.move(5, 5) or pointer_is_visible(), 15))
+    check("the window hears about the break", wait_until(lambda: app.laptop(1)["doing"] == "waiting", 10))
     write("the mouse is back")
     check("the picture comes back after a break", wait_until(lambda: app.laptop(1)["doing"] == "on", 40))
     check("then its own mouse is hidden again", is_hidden(user))
