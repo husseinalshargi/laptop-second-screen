@@ -1,7 +1,7 @@
 """The app's name and version, the stop signal and the log."""
 import threading
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 APP_NAME = "Laptop Second Screen"
 

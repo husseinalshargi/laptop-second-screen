@@ -28,6 +28,15 @@ def check(name, good, detail=""):
         FAILED.append(name)
 
 
+def check_if_visible(name, visible):
+    """Looks if somebody in front of the screen sees the mouse.
+
+    The invisible desktop of KDE 6.3 cannot take the pictures for this. That only works on a real one.
+    """
+    if kde_version() >= (6, 4):
+        check(name, wait_until(lambda: pointer_is_visible() == visible, 3))
+
+
 class Both:
     """The hand of the main laptop, and the ears of the second one over a picture."""
 
@@ -81,9 +90,12 @@ def run_checks(both):
     turned = [["scroll", 0, 7.5], ["scroll", -3, 0], ["wheel", 0, 120], ["wheel", -240, 0], ["wheel", 0, -30]]
     check("scrolling with a touchpad and with a wheel", both.do(*turned) == turned, both.heard)
 
-    check("nobody sees the pointer of the second laptop over the picture", not pointer_is_visible())
-    both.do(["move", 5000, 0])
-    check("and it does not go to the monitor beside it", mouse()[0] < 1920, mouse())
+    def goes_to_the_monitor():
+        both.do(["move", 5000, 0])
+        return mouse()[0] >= 1920
+
+    check_if_visible("nobody sees the pointer of the second laptop over the picture", False)
+    check("it does not go to the monitor beside the picture", not goes_to_the_monitor(), mouse())
     both.do(["key", LETTER, True], ["button", LEFT, True])
     both.hand.close()
     pressed = ["key", LETTER, False], ["button", LEFT, False]
@@ -93,13 +105,15 @@ def run_checks(both):
     # The same happens when the user looks at a text terminal
     both.start()
     check("the mouse can go and come back", wait_until(lambda: both.do(["move", 1, 0]), 20))
-    check("and its pointer is still hidden", not pointer_is_visible())
+    check_if_visible("and its pointer is still hidden", False)
 
     # The connection is gone, but the old picture is still there
     both.ears.give_mouse_back()
-    check("then the user sees it again", wait_until(pointer_is_visible, 3))
-    both.do(["move", 5000, 0])
-    check("and it can go everywhere", mouse()[0] >= 1920, mouse())
+    check_if_visible("then the user sees it again", True)
+    check("after the end, it can go everywhere", wait_until(goes_to_the_monitor), mouse())
+
+    # KDE does that after a request that is not allowed
+    check("KDE has never closed the app's line", both.ears.works())
 
 
 if __name__ == "__main__":
@@ -108,6 +122,7 @@ if __name__ == "__main__":
     import whole_desktop
     from whole_desktop import mouse, pointer_is_visible, wait_until
 
+    from laptop_second_screen.dbus import kde_version
     from laptop_second_screen.main_laptop.hand import Hand
     from laptop_second_screen.second_laptop.ears import Ears
     from laptop_second_screen.video import pipeline
