@@ -140,7 +140,7 @@ This is what the app uses from KDE, and what still works when one of them breaks
 When KDE or PipeWire crashes while a screen is on, the app makes a new one a few seconds later. On some systems before
 KDE 6.8, the portal hangs after a crash of PipeWire, and only a new sign-in helps.
 
-The window depends on KDE the most, so nothing else needs it. Every Monday, GitHub uses the whole app with the newest KDE.
+The window depends on KDE the most, so nothing else needs it.
 
 ## What we tried and did not keep
 
@@ -170,10 +170,9 @@ python3 tests/real/looks_check.py          # the window in every situation, with
 python3 tests/real/hardware_check.py       # every encoder, and the best decoder for each kind of video
 ```
 
-For every pull request that is ready, GitHub makes a whole computer out of every system from the README, with KDE and
-systemd. The app installs itself there, and then all of these run, except the ones for the picture and the random game.
-The invisible desktop of Debian 13 cannot make extra screens, so some of them are left out there. Nothing gets into `main`
-before all systems are green.
+After every merge to `main`, GitHub makes a whole computer out of every system from the README, with KDE and systemd. The
+app installs itself there, and then all of these run, except the ones for the picture and the random game. The invisible
+desktop of Debian 13 cannot make extra screens, so some of them are left out there.
 
 Run the two checks for the picture and the hardware after a change to the video. They find pictures that are late, missing,
 damaged or in the wrong place. The random game is for changes to the services and the connection.

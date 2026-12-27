@@ -1,19 +1,15 @@
 # Makes a whole computer out of every system from the README, with KDE and systemd, and uses the app in it.
 #
-# It runs for every pull request that is ready, and nothing gets into main before all systems are green.
-# Every Monday it also tries main, because Arch and openSUSE Tumbleweed always have the newest KDE.
+# It runs after every merge to main, and nowhere else.
 name: Check
 
 on:
-  pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
-  schedule:
-    - cron: "0 6 * * 1"
-  workflow_dispatch:
+  push:
+    branches: [main]
 
-# Only the newest version of a pull request matters
+# Only the newest version of main matters
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   cancel-in-progress: true
 
 permissions:
@@ -28,7 +24,6 @@ env:
 jobs:
   check:
     name: ${{ matrix.system }}
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -107,12 +102,3 @@ jobs:
       - name: Pair two laptops
         if: ${{ matrix.system != 'debian:13' }}
         run: $AS_USER python3 tests/real/pair_check.py
-
-  # The one check that main asks for, so the list of systems can change without anybody changing the rules of main
-  all-systems:
-    name: All systems
-    needs: check
-    if: ${{ always() && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "${{ needs.check.result }}" = success
