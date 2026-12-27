@@ -1,5 +1,10 @@
 # Changes
 
+## 1.1.2
+
+- On the second laptop, nothing hides behind the picture anymore. When you open a program there, KDE takes you to the other
+  desktop with it. KDE's start menu and the search come up above the picture.
+
 ## 1.1.1
 
 - When the connection ends, the second laptop has its own mouse back at once. Before, the mouse could be stuck for some
