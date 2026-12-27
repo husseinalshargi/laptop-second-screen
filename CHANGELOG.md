@@ -1,11 +1,16 @@
 # Changes
 
+## 1.1.1
+
+- When the connection ends, the second laptop has its own mouse back at once. Before, the mouse could be stuck for some
+  seconds and then invisible, for example over the old picture after a Wi-Fi break, or while KDE's desktop was busy.
+
 ## 1.1.0
 
 - **The second laptop can click and type.** Turn that on in the settings of the main laptop, behind the gear, and allow
   it in KDE. Then its mouse and its keyboard work like one more mouse and keyboard of the main laptop, on all screens.
   Both laptops need this version for it.
-- With two second laptops, both screens could end up on the same place when the laptops came at the same moment.
+- With two second laptops, both screens no longer end up on the same place when the laptops come at the same moment.
 - Debian and Kubuntu may ask for your password once after this update, because the app needs one more small package.
 
 ## 1.0.2
