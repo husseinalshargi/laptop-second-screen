@@ -8,6 +8,7 @@ from gi.repository import GLib
 from .. import APP_ID, APP_NAME
 from ..dbus import call, kde_version, session_bus
 from ..files import forget, recall, remember
+from . import windows
 
 DESKTOPS = "org.kde.KWin.VirtualDesktopManager"
 
@@ -44,6 +45,9 @@ def make(role):
     for change in changes:
         _write(*change)
     if role == "second":
+        # Until version 1.1.1, the picture was above everything
+        for key in "layer", "layerrule":
+            _write("kwinrulesrc", APP_ID, key, "--delete")
         forget("may-type")
         _list_window_rule(True)
         _reload_kwin("loadEffect")
@@ -74,6 +78,7 @@ def take_back(role):
         _write(file, group, key, old or "--delete")
     forget(f"before-{role}")
     if role == "second":
+        windows.let_go(session_bus())
         _list_window_rule(False)
         if has_desktop():
             _desktops("removeDesktop", GLib.Variant("(s)", (recall("desktop"),)))
@@ -98,8 +103,9 @@ def _window_rule():
         "fullscreen": "true",
         # KEEP this. Otherwise KDE jumps to the picture every time the main laptop connects.
         "acceptfocus": "false",
-        # KEEP this. Otherwise KDE's panel covers a part of the picture.
-        "layer": "fullscreen",
+        # KEEP this. Otherwise KDE's panel covers a part of the picture. And do not put the picture any higher, or it
+        # covers KDE's start menu and the search, too.
+        "above": "true",
         "skiptaskbar": "true",
         "skipswitcher": "true",
         # KEEP this true. When the user signs out, KDE waits for minutes for a window that it cannot close.

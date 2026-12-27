@@ -106,8 +106,8 @@ def check_after_signing_in():
     check("the picture fills the screen", window.get("full") and window.get("size") == [1920, 1080], window.get("size"))
     check("the picture is not in the task bar", window.get("hidden"))
 
-    # Layer 5 is where KDE puts full screen windows, above its panel
-    check("the picture covers the panel", window.get("layer") == 5)
+    # KDE's panel and its start menu are in layer 3, too. There, the one that comes last is above the others.
+    check("the picture covers the panel, but not the start menu", window.get("layer") == 3, window.get("layer"))
     link.close()
 
 

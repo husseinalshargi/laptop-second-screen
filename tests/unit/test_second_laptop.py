@@ -4,6 +4,7 @@ from unittest import mock
 
 from gi.repository import GLib
 
+from laptop_second_screen.kde import windows
 from laptop_second_screen.second_laptop import picture, service, showing
 from laptop_second_screen.settings import SetupProblem
 from laptop_second_screen.status import BREAK, FOUND, WAITING
@@ -227,6 +228,21 @@ class ShowTest(unittest.TestCase):
                                  Gio=mock.DEFAULT), mock.patch.object(showing.STOP, "wait"):
             reason = WATCH(self.link, mock.Mock(), player, ears, mock.Mock())
         self.assertIn("KDE", reason)
+
+    def test_every_new_picture_looks_after_the_other_windows(self):
+        """After a crash, KDE's window manager does not know the script for that anymore."""
+        stop = mock.Mock(is_set=mock.Mock(side_effect=[False, False, True]))
+        with mock.patch.multiple(showing, STOP=stop, Gio=mock.DEFAULT, handle_events=mock.DEFAULT, tell=mock.DEFAULT,
+                                 log=mock.DEFAULT, problem_with=lambda player: None, has_picture=lambda *_: True,
+                                 windows=mock.DEFAULT, _switch_desktop_once=mock.DEFAULT) as mocks:
+            WATCH(self.link, "bus", mock.Mock(), None, mock.Mock(comes_from=mock.Mock(side_effect=[False, True])))
+        mocks["windows"].keep_visible.assert_called_once_with("bus")
+
+    def test_the_picture_goes_on_when_kde_cannot_look_after_them(self):
+        with mock.patch.object(windows, "_tell_kwin", side_effect=GLib.Error("no scripts")), \
+             mock.patch.object(windows, "log") as log:
+            windows.keep_visible("bus")
+        self.assertTrue(log.called)
 
     def test_a_kind_that_breaks_at_once_is_not_offered_again(self):
         self.break_after(1)

@@ -363,6 +363,15 @@ class WindowRuleTest(unittest.TestCase):
         changes.let_type(False)
         self.assertEqual(computer.kde[place], "false")
 
+    def test_an_update_takes_the_picture_down_from_the_highest_layer(self):
+        """Until version 1.1.1, it was even above KDE's start menu."""
+        computer = Computer(self)
+        old = {("kwinrulesrc", APP_ID, "layer"): "fullscreen", ("kwinrulesrc", APP_ID, "layerrule"): "2"}
+        computer.kde |= old
+        changes.make("second")
+        self.assertEqual(old.keys() & computer.kde.keys(), set())
+        self.assertEqual(computer.kde["kwinrulesrc", APP_ID, "above"], "true")
+
     def test_new_kde_is_left_alone(self):
         for version in ((6, 8), (6, 10), (7, 0)):
             self.assertEqual(self.written(version, "mine", True), [])

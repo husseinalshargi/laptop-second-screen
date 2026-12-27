@@ -80,7 +80,7 @@ app that does one of them turns the laptops of the other mode off.
 | `second_laptop/` | the service that waits for the main laptop and shows the picture. `ears.py` hears the mouse and the keyboard over it. |
 | `network/` | the encrypted connection, the pairing code, and how the laptops find each other |
 | `video/` | the encoders and decoders, and the fix for pink blocks |
-| `kde/` | the screens of KDE, and the settings that the app changes |
+| `kde/` | the screens of KDE, the settings that the app changes, and what happens to other windows beside the picture |
 | `window/` | the service that works for the window. The window itself is in `window/plasma/`. |
 | `setup/` | installing missing packages, putting the app into a laptop, and the services of the paired laptops |
 
@@ -100,7 +100,9 @@ Comments that start with `KEEP` mark these places in the code.
 | the hidden rows for full colour video | pink blocks at the top that follow the mouse |
 | `is-live=true` on both ends of the video | the last letter you type shows up late |
 | sending the last H.264 picture twice | the same, on laptops without H.265 |
-| `acceptfocus` and `layer` in the window rule | KDE jumps to the picture, or its panel covers it |
+| `acceptfocus` and `above` in the window rule | KDE jumps to the picture, or its panel covers it |
+| the picture no higher than KDE's panel | it also covers the start menu and the search |
+| `windows.js`, which runs inside KWin | programs open behind the picture, where nobody sees them |
 | `closeable` in the window rule | the second laptop waits for minutes when its user signs out |
 | saving the permission after every start | KDE asks every time |
 | waiting for `has_room()` before every picture | the picture gets later and later on a slow network |
@@ -131,6 +133,7 @@ This is what the app uses from KDE, and what still works when one of them breaks
 | the RemoteDesktop portal and libei | clicking and typing from the second laptop | the picture goes on, and the log says why |
 | `kscreen-doctor` | the side of the extra screen | it appears where KDE puts it |
 | window rules, virtual desktops and effects of KWin | the picture's own place on the second laptop | the picture is a normal full screen window |
+| scripts of KWin | the user's own windows on the second laptop | a program that opens on the picture's desktop is behind it |
 | `kwriteconfig6`, `kreadconfig6` | the settings of KDE that the app changes | the installation says so |
 | `kbuildsycoca6` | KDE sees the menu entry at once | the installation says so |
 | KWin's text about its version | the size of the extra screen before 6.8 | the app thinks that it is a new one |

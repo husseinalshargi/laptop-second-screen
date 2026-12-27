@@ -89,7 +89,8 @@ A laptop either shares or receives. When you change that, the laptops of the oth
 | Change the keys or the picture quality, or do not start it when you sign in | click the gear |
 
 On the second laptop, the picture has its own virtual desktop called "Second screen". Your own windows stay on the other
-one, so you can still use that laptop.
+one, so you can still use that laptop. When you open a program while you look at the picture, KDE takes you to that other
+desktop.
 
 When the second laptop may click and type, it is like one more mouse and keyboard of the main laptop, so everybody who sits
 there can use the main laptop. There is one pointer for both. Push it over the edge to get to the next screen, and click
