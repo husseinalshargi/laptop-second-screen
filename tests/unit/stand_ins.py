@@ -6,7 +6,7 @@ from unittest import mock
 from gi.repository import GLib
 
 from laptop_second_screen import files
-from laptop_second_screen.kde import changes
+from laptop_second_screen.kde import changes, windows
 from laptop_second_screen.setup import install, old_version, packages, placing, services
 
 APP = "/home/someone/My Apps/app.AppImage"
@@ -39,6 +39,7 @@ class Computer:
                       mock.patch.multiple(changes, kde_version=lambda: (6, 8), _reload_kwin=lambda command: None,
                                           _reconfigure=self.reconfigure,
                                           _desktop_ids=lambda: ["one"], _create_desktop=lambda: None),
+                      mock.patch.object(windows, "_tell_kwin", lambda *words: None),
                       mock.patch.multiple(placing, own_path=lambda: APP, settle=lambda: None),
                       mock.patch.object(install, "own_path", lambda: APP),
                       mock.patch("subprocess.run", self.run),

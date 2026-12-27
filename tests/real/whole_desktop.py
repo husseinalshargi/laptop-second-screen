@@ -298,7 +298,7 @@ def _copy_app():
     shutil.copytree(REPO, folder, ignore=shutil.ignore_patterns(".git", "build", "dist", "tests", "__pycache__"))
     for path, _, names in os.walk(folder):
         for name in names:
-            if name.endswith((".py", ".qml", ".json")):
+            if name.endswith((".py", ".qml", ".js", ".json")):
                 with open(f"{path}/{name}", "r+", encoding="utf-8") as file:
                     text = file.read()
                     text = text.replace(REAL_ID, ID).replace("PORT = 1715", f"PORT = {PORT}")

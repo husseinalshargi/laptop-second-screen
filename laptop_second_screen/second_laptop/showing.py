@@ -8,7 +8,7 @@ from gi.repository import Gio, GLib
 from .. import APP_ID, STOP, log
 from ..dbus import call, handle_events
 from ..files import recall
-from ..kde import changes
+from ..kde import changes, windows
 from ..kde.screens import own_screen
 from ..network.link import EARLY, PROTOCOL
 from ..status import ON, tell
@@ -101,6 +101,7 @@ def _watch(link, bus, player, ears, picture):
             elif has_picture(player, "screen"):
                 picture.take(player, ears)
                 changes.let_type(ears is not None)
+                windows.keep_visible(bus)
                 log("showing the second screen")
                 tell(ON)
                 _switch_desktop_once(bus)

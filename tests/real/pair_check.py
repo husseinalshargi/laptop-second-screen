@@ -4,11 +4,12 @@
 
 It takes about a minute. Both desktops are invisible, and the app that you use does not notice them.
 """
+import subprocess
 import sys
 import traceback
 
 import whole_desktop
-from invisible_desktop import FOLDER, passed
+from invisible_desktop import FOLDER, look, passed
 from two_desktops import IS_SECOND, read, run_both, write
 from user import User
 from whole_desktop import ID, Question, extra_screen, mouse, pointer_is_visible, real_systemctl, wait_until
@@ -95,6 +96,20 @@ def is_hidden(user):
     return wait_until(lambda: not pointer_is_visible(), 3)
 
 
+def open_a_program():
+    """This user opens a program while the picture covers the screen."""
+    program = subprocess.Popen(["kdialog", "--msgbox", "hello"], stderr=subprocess.DEVNULL)
+
+    def is_visible():
+        desktop, picture = look(ID)
+        window = next((it for it in desktop["windows"] if it["name"].endswith("kdialog")), {})
+        on_its_own = window.get("desktops") == [desktop["current"]] != picture.get("desktops")
+        return on_its_own and desktop["active"] == window["name"]
+
+    check("a new window does not hide behind the picture", wait_until(is_visible, 10), look(ID)[0])
+    program.kill()
+
+
 def on_the_second_laptop(app):
     app.run("install")
     wait_until(app.desk)
@@ -119,6 +134,7 @@ def on_the_second_laptop(app):
     check("the picture comes back", wait_until(lambda: app.laptop(1)["doing"] == "on", 40))
     write("it is on again")
     click(app)
+    open_a_program()
     app.ask("Remove", "1")
     check("it can leave the pair", app.desk()["laptops"] == [])
     check("the app can be removed", app.run("remove").returncode == 0)
