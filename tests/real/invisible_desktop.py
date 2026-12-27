@@ -17,7 +17,7 @@ BUS = """<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy
 FOLDER = sys.argv[1] if len(sys.argv) > 1 else ""
 
 
-def run_inside(script):
+def run_inside(script, screens=1):
     """Runs a script in a new invisible desktop. Returns true when the script says that it passed."""
     with tempfile.TemporaryDirectory(prefix="laptop-second-screen-check-") as folder:
         # Give everything in there its own empty folders
@@ -43,12 +43,15 @@ def run_inside(script):
         # KDE sets this when somebody signs in. Without it, KWin does not know which programs may share the screen.
         env["XDG_MENU_PREFIX"] = "plasma-"
 
+        # Lets the checks take pictures of the desktop
+        env["KWIN_SCREENSHOT_NO_PERMISSION_CHECKS"] = "1"
+
         # KWin writes what our small scripts print into its log. Fedora switches such messages off by itself.
         env |= {"QT_LOGGING_RULES": "kwin_scripting.debug=true;js.debug=true", "QT_FORCE_STDERR_LOGGING": "1"}
         with open(f"{folder}/kwin.log", "w", encoding="utf-8") as log:
             subprocess.run(["dbus-run-session", f"--config-file={folder}/bus.conf", "--", "kwin_wayland", "--virtual",
-                            "--width", "1920", "--height", "1080", "--no-lockscreen", "--no-global-shortcuts",
-                            "--exit-with-session",
+                            "--width", "1920", "--height", "1080", "--output-count", str(screens), "--no-lockscreen",
+                            "--no-global-shortcuts", "--exit-with-session",
                             f"{sys.executable} -B {os.path.abspath(script)} {folder}"],
                            env=env, stderr=log, timeout=600, check=False)
         if os.path.exists(f"{folder}/passed"):

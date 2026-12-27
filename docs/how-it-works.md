@@ -38,7 +38,7 @@ own.
 
 For KDE, the second laptop is then one more mouse and one more keyboard. So there is one pointer for both laptops, it can go
 to all screens, and keys go to the window that is in use. The second laptop only listens over the picture. Its own pointer
-is hidden and stays in its place.
+is hidden there and stays inside, and it comes back as soon as the connection ends.
 
 Clicks and keys do not wait for the pictures. The thread that reads from the network passes them on right away. As long as
 a key is down, the second laptop keeps saying that it is there. When the network hangs, the main laptop lets go of the key.
@@ -111,7 +111,8 @@ Comments that start with `KEEP` mark these places in the code.
 | the check of every click and key on the main laptop | the other laptop can send anything into KDE |
 | forgetting what the second laptop did while KDE was still asking | old clicks and keys happen minutes later, all at once |
 | how far the mouse goes, and not where it is | it cannot leave the extra screen |
-| only one lock for the second laptop's own pointer | KDE closes the line, and the picture is gone |
+| showing the second laptop's own pointer again before the video ends | its user thinks that the mouse is broken |
+| only one request to keep that pointer inside the picture | KDE closes the line, and the picture is gone |
 | no keyboard for a picture that is not on the screen yet | KDE jumps to the picture |
 | giving libei's events back | KDE never answers, and no click arrives |
 | `KillMode=process` in the service | an old mount stays behind after every stop |
@@ -149,6 +150,7 @@ The window depends on KDE the most, so nothing else needs it.
 | SRT for the video | it got stuck after the first lost packet, while the other connection stayed fine |
 | KRdp, KDE's own remote desktop | it never sends the mouse pointer for an extra screen |
 | the portal's own calls for the mouse and the keyboard | they swap up and down, a step of the wheel is only one pixel, and they need five times more of the processor |
+| holding the second laptop's own pointer in one place | in KDE 6.8, other apps then end up with a mouse that is stuck (KDE's bug 524426) |
 | `vah264lpenc`, Intel's H.264 encoder that saves power | it can crash the graphics chip |
 | the portal's own connection to the pictures | some versions of the portal hang for ever then, and no app can share a screen |
 | a KWin script to place the window | it took the keyboard away from the window in use |

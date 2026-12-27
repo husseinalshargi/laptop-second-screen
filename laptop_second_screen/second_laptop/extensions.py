@@ -1,6 +1,6 @@
-"""Two extensions of Wayland for the mouse. The library of Wayland does not know them, so they are described here.
+"""Three extensions of Wayland for the mouse. The library of Wayland does not know them, so they are described here.
 
-One tells how far the mouse moves, and the other one holds the pointer in its place.
+One tells how far the mouse moves, one keeps its pointer inside a window, and one shows a normal pointer.
 """
 import ctypes
 from ctypes import POINTER, c_char_p, c_int, c_void_p
@@ -33,7 +33,11 @@ EXTENSIONS = {
         (b"relative_motion", b"uuffff")]),
     "zwp_pointer_constraints_v1": _extension(b"zwp_pointer_constraints_v1", [
         (b"destroy", b""), (b"lock_pointer", b"noo?ou"), (b"confine_pointer", b"noo?ou")]),
-    "zwp_locked_pointer_v1": _extension(b"zwp_locked_pointer_v1", [
-        (b"destroy", b""), (b"set_cursor_position_hint", b"ff"), (b"set_region", b"?o")], [
-        (b"locked", b""), (b"unlocked", b"")]),
+    "zwp_confined_pointer_v1": _extension(b"zwp_confined_pointer_v1", [
+        (b"destroy", b""), (b"set_region", b"?o")], [
+        (b"confined", b""), (b"unconfined", b"")]),
+    "wp_cursor_shape_manager_v1": _extension(b"wp_cursor_shape_manager_v1", [
+        (b"destroy", b""), (b"get_pointer", b"no"), (b"get_tablet_tool_v2", b"no")]),
+    "wp_cursor_shape_device_v1": _extension(b"wp_cursor_shape_device_v1", [
+        (b"destroy", b""), (b"set_shape", b"uu")]),
 }

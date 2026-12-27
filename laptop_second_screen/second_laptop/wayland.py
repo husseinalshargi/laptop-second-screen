@@ -14,7 +14,8 @@ from .extensions import EXTENSIONS
 PARTS = 256
 
 # What this line needs from KDE, and the newest version that this file knows
-WANTED = {"wl_seat": 8, "zwp_relative_pointer_manager_v1": 1, "zwp_pointer_constraints_v1": 1}
+WANTED = {"wl_seat": 8, "zwp_relative_pointer_manager_v1": 1, "zwp_pointer_constraints_v1": 1,
+          "wp_cursor_shape_manager_v1": 1}
 
 # The numbers of the questions that this line asks. They are a fixed part of Wayland.
 SYNC, GET_REGISTRY = 0, 1
@@ -22,7 +23,9 @@ BIND = 0
 GET_POINTER, GET_KEYBOARD = 0, 1
 SET_CURSOR = 0
 GET_RELATIVE_POINTER = 1
-LOCK_POINTER, UNTIL_THE_END = 1, 2
+KEEP_INSIDE, UNTIL_THE_END, LET_OUT = 2, 2, 0
+GET_SHAPES = 1
+SET_SHAPE, ARROW = 1, 1
 
 # What a laptop can have
 MOUSE, KEYBOARD = 1, 2
@@ -62,6 +65,11 @@ class Line:
         # Everything that KDE knows from us, and the Python functions that it calls. KEEP them as long as the line.
         self._things, self._functions = {}, []
 
+        # The number of the last time when the mouse came over the picture, and if the user can see its pointer there.
+        # KEEP the lock. The connection can end in the same moment in which somebody pulls out the mouse.
+        self._visit, self._pointer_is_visible = None, False
+        self._lock = threading.Lock()
+
         self._display = self._wayland.wl_display_connect(None)
         if not self._display:
             raise RuntimeError("KDE does not answer")
@@ -89,6 +97,15 @@ class Line:
 
     def works(self):
         return self._thread.is_alive()
+
+    def show_pointer(self):
+        """From now on, the user sees the own mouse pointer of this laptop again, and it can leave the picture."""
+        self._pointer_is_visible = True
+        self._set_pointer()
+        if inside := self._things.get("zwp_confined_pointer_v1"):
+            self._tell(inside, LET_OUT)
+            self._forget("zwp_confined_pointer_v1")
+            self._wayland.wl_display_flush(self._display)
 
     def close(self):
         """KEEP this after the end of the pipeline, because its window is on this line."""
@@ -123,6 +140,10 @@ class Line:
         self._things[kind] = ask(c_void_p(thing), c_uint32(question), ctypes.byref(interface), *more, *values)
         return self._things[kind]
 
+    def _tell(self, thing, what, *values):
+        """Tells KDE something that has no answer."""
+        self._wayland.wl_proxy_marshal(c_void_p(thing), c_uint32(what), *values)
+
     def _listen(self, thing, *events):
         """Calls a function for each event of a thing. The events are in the order of Wayland, with their types."""
         def function(types, then):
@@ -148,7 +169,7 @@ class Line:
     def _on_devices(self, there):
         """The mouse or the keyboard has come or gone. Both go for a moment when the user looks at a text terminal."""
         if not there & MOUSE:
-            self._forget("zwp_relative_pointer_v1", "wl_pointer")
+            self._forget("zwp_relative_pointer_v1", "wp_cursor_shape_device_v1", "wl_pointer")
             self._ears.on_mouse_gone()
         elif "wl_pointer" not in self._things:
             self._listen_to_mouse()
@@ -159,9 +180,10 @@ class Line:
             self._listen_to_keyboard()
 
     def _forget(self, *kinds):
-        for kind in kinds:
-            if thing := self._things.pop(kind, None):
-                self._wayland.wl_proxy_destroy(thing)
+        with self._lock:
+            for kind in kinds:
+                if thing := self._things.pop(kind, None):
+                    self._wayland.wl_proxy_destroy(thing)
 
     def _listen_to_mouse(self):
         ears, number, way = self._ears, c_uint32, c_int32
@@ -185,6 +207,7 @@ class Line:
                          GET_RELATIVE_POINTER, None, mouse)
         self._listen(ways, ([number, number, way, way, way, way],
                             lambda _high, _low, x, y, *_raw: ears.on_move(x / PARTS, y / PARTS)))
+        self._ask("wp_cursor_shape_device_v1", self._things["wp_cursor_shape_manager_v1"], GET_SHAPES, None, mouse)
 
     def _listen_to_keyboard(self):
         ears, number = self._ears, c_uint32
@@ -199,19 +222,31 @@ class Line:
 
     def _on_enter(self, serial, window, _x, _y):
         """The mouse is over the picture now."""
-        mouse = self._things["wl_pointer"]
+        self._visit = serial
+        self._set_pointer()
 
-        # Hide this laptop's own mouse pointer. The one of the main laptop is in the picture.
-        self._wayland.wl_proxy_marshal(c_void_p(mouse), c_uint32(SET_CURSOR), c_uint32(serial), c_void_p(None),
-                                       c_int32(0), c_int32(0))
+        # It stays inside as long as the picture has the keyboard. Otherwise it would soon be on a monitor beside this
+        # laptop, or open things in the corners of the screen.
+        # KEEP it free to move inside. KDE can also hold it in one place, but in KDE 6.8 other apps then end up with a
+        # mouse that is stuck (KDE's bug 524426).
+        # KEEP this to one time for each window, also when the mouse was gone. KDE closes the line after a second one.
+        if window and not self._pointer_is_visible and "zwp_confined_pointer_v1" not in self._things:
+            self._ask("zwp_confined_pointer_v1", self._things["zwp_pointer_constraints_v1"], KEEP_INSIDE, None, window,
+                      self._things["wl_pointer"], None, c_uint32(UNTIL_THE_END))
+            self._wayland.wl_display_flush(self._display)
 
-        # KDE holds it in its place as long as the picture has the keyboard. Otherwise it would still move, and open
-        # things in the corners of this screen. KEEP this to one time for each window, also when the mouse was gone.
-        # KDE closes the whole line after a second one.
-        if window and "zwp_locked_pointer_v1" not in self._things:
-            self._ask("zwp_locked_pointer_v1", self._things["zwp_pointer_constraints_v1"], LOCK_POINTER, None, window,
-                      mouse, None, c_uint32(UNTIL_THE_END))
-        self._wayland.wl_display_flush(self._display)
+    def _set_pointer(self):
+        """The one of the main laptop is in the picture, so this laptop's own one is only in the way there."""
+        with self._lock:
+            shapes = self._things.get("wp_cursor_shape_device_v1")
+            if not shapes or self._visit is None:
+                return
+            if self._pointer_is_visible:
+                self._tell(shapes, SET_SHAPE, c_uint32(self._visit), c_uint32(ARROW))
+            else:
+                self._tell(self._things["wl_pointer"], SET_CURSOR, c_uint32(self._visit), c_void_p(None), c_int32(0),
+                           c_int32(0))
+            self._wayland.wl_display_flush(self._display)
 
 
 def _nothing(*_values):
