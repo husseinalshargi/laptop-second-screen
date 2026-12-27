@@ -283,8 +283,11 @@ def check_a_monitor(app):
 
 def in_line():
     """All screens from left to right, or nothing when there is a hole between them."""
-    found = sorted((x, "monitor" if name.endswith("Monitor") else int(name[-1]) if whole_desktop.ID in name else "own")
-                   for name, x in screens().items())
+    found = [(x, "monitor" if name.endswith("Monitor") else int(name[-1]) if whole_desktop.ID in name else "own")
+             for name, x in screens().items()]
+
+    # Two screens can have the same place for a moment
+    found.sort(key=lambda screen: screen[0])
     return [who for _x, who in found] if [x for x, _who in found] == [1920 * at for at in range(len(found))] else []
 
 
