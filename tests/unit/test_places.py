@@ -27,9 +27,11 @@ class Desktop:
             seen, self.now, self.soon = self.now, self.soon or self.now, None
             return json.dumps({"outputs": seen})
         for order in orders:
-            _, number, what, value = order.split(".")
-            moved = next(screen for screen in self.now if screen["id"] == int(number))
-            if what == "position":
+            _, number, what, *value = order.split(".")
+            moved, value = next(screen for screen in self.now if screen["id"] == int(number)), "".join(value)
+            if what == "enable":
+                moved["enabled"] = True
+            elif what == "position":
                 x, y = map(int, value.split(","))
                 moved["pos"] = {"x": x, "y": y}
             else:
@@ -168,6 +170,28 @@ class PlaceTest(unittest.TestCase):
 
         # KDE has never moved the set from before, so that one needs it, too
         self.assertTrue(self.arrange(Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, SECOND, 1920)), None, "left"))
+
+    def turn_own_on(self, desktop, lid_is_closed=False):
+        with mock.patch.multiple(screens, _kscreen=desktop, _lid_is_closed=lambda: lid_is_closed):
+            return screens.turn_own_on()
+
+    def test_the_own_screen_does_not_go_off_for_the_extra_one(self):
+        """After sleep, KDE sometimes still thinks that the lid is closed. Then it also puts both into one place."""
+        self.arrange(Desktop(screen(1, "eDP-1", 0, priority=1), screen(2, FIRST, 1920)), "right")
+        desktop = Desktop(screen(1, "eDP-1", 0, priority=1, enabled=False), screen(2, FIRST, 0, priority=2))
+        self.assertTrue(self.turn_own_on(desktop))
+        self.assertTrue(desktop.now[0]["enabled"])
+        self.arrange(desktop, "right")
+        self.assertEqual(desktop.places(), {1: (0, 0), 2: (1920, 0)})
+
+    def test_a_screen_that_is_off_for_a_good_reason_stays_off(self):
+        off, extra = screen(1, "eDP-1", 0, enabled=False), screen(2, FIRST, 0)
+        for lid_is_closed, now in ((True, [off, extra]), (False, [off, extra, screen(3, "HDMI-1", 1920)]),
+                                   (False, [screen(1, "eDP-1", 0), extra]), (False, [extra]), (False, [])):
+            with self.subTest(now, lid_is_closed=lid_is_closed):
+                desktop = Desktop(*now)
+                self.assertFalse(self.turn_own_on(desktop, lid_is_closed))
+                self.assertEqual(desktop.orders, [])
 
     def test_with_a_wide_screen_above_the_mouse_can_still_cross_over(self):
         above = {**screen(3, "HDMI-1", 0, 3440, priority=1), "pos": {"x": 0, "y": 0}}

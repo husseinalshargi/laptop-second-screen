@@ -68,11 +68,12 @@ class Portal:
 
 class ExtraScreenTest(unittest.TestCase):
     def setUp(self):
-        self.memory, self.portal, self.link = {}, Portal(), mock.Mock()
+        self.memory, self.portal, self.link, self.own_was_off = {}, Portal(), mock.Mock(), False
         laptop = mock.Mock(recall=lambda name: self.memory.get(name, ""), remember=self.memory.__setitem__)
         for patch in (mock.patch.object(portal.Gio, "bus_watch_name_on_connection", self.portal.watch),
                       mock.patch.object(portal.Gio, "bus_unwatch_name"),
                       mock.patch.object(portal, "AT_ONCE", 0.3),
+                      mock.patch.object(extra_screen.screens, "turn_own_on", lambda: self.own_was_off),
                       mock.patch.multiple(extra_screen, tell=mock.DEFAULT,
                                           _line_to_pipewire=self.portal.line_to_pipewire)):
             self.mocks = patch.start()
@@ -99,6 +100,14 @@ class ExtraScreenTest(unittest.TestCase):
                 self.tell.assert_called_once_with(ASKING)
                 self.assertTrue(self.screen.is_open())
                 self.screen.close()
+
+    def test_it_starts_again_when_kde_has_turned_the_own_screen_off(self):
+        """All windows are on the extra screen then. When it goes away, KDE puts them back."""
+        self.own_was_off = True
+        self.open()
+        start = ["CreateSession", "SelectSources", "Start"]
+        self.assertEqual(self.portal.calls, [*start, "Close sessio", *start], "but only once")
+        self.assertTrue(self.screen.is_open())
 
     def test_a_no_leaves_nothing_behind(self):
         self.portal.answer = 1, {}

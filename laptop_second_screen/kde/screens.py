@@ -4,8 +4,10 @@ import re
 import subprocess
 import time
 
+from gi.repository import Gio, GLib
+
 from .. import APP_ID, log
-from ..dbus import kde_version
+from ..dbus import call, kde_version
 from ..files import recall, remember
 
 # KDE puts the ID of the laptop at the end of the name of its extra screen
@@ -28,6 +30,26 @@ def own_screen():
 def turn_on():
     """Turns the screens of this laptop on, when KDE has turned them off to save power."""
     _kscreen("--dpms", "on")
+
+
+def turn_own_on():
+    """Turns this laptop's own screens on when KDE has just turned them off for an extra one. Returns True if it had to.
+
+    KDE does that when the lid is closed. But after sleep, it sometimes misses that the lid is open again (KDE's bug
+    529011). Then the whole desktop of the user would move to the second laptop.
+    """
+    everything = _all_screens()
+    own = [screen for screen in everything if not EXTRA.search(screen["name"])]
+    if not own or any(_is_on(screen) for screen in own) or _lid_is_closed():
+        return False
+    log("KDE has turned this laptop's own screen off, so turn it on again")
+    _kscreen(*(f"output.{screen['id']}.enable" for screen in own))
+
+    # KDE has maybe put the extra screen into the place of the own one, so arrange() has to move them again
+    known = json.loads(recall("arranged") or "{}")
+    known.pop(_names(everything, known), None)
+    remember("arranged", json.dumps(known))
+    return True
 
 
 def possible_size(wanted):
@@ -121,14 +143,31 @@ def _names(screens, known):
 
 def _screens():
     """All screens that are on, the main one first."""
+    screens = [screen for screen in _all_screens() if _is_on(screen) and screen.get("size")]
+    return sorted(screens, key=lambda screen: screen.get("priority", 99))
+
+
+def _all_screens():
+    """Also the ones that are off."""
     try:
-        screens = json.loads(_kscreen("-j"))["outputs"]
+        return json.loads(_kscreen("-j"))["outputs"]
     except (ValueError, KeyError):
         return []
 
-    # KDE does not say "enabled" for extra screens, so only skip the ones that are really off
-    screens = [screen for screen in screens if screen.get("enabled") is not False and screen.get("size")]
-    return sorted(screens, key=lambda screen: screen.get("priority", 99))
+
+def _is_on(screen):
+    # KDE does not say "enabled" for extra screens, so only "false" means that it is off
+    return screen.get("enabled") is not False
+
+
+def _lid_is_closed():
+    """KEEP asking the system and not KDE, because KDE can be wrong here."""
+    question = GLib.Variant("(ss)", ("org.freedesktop.login1.Manager", "LidClosed"))
+    try:
+        return call(Gio.bus_get_sync(Gio.BusType.SYSTEM), "org.freedesktop.login1", "/org/freedesktop/login1",
+                    "org.freedesktop.DBus.Properties", "Get", question)[0]
+    except GLib.Error:
+        return False
 
 
 def _size(screen):
