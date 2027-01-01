@@ -1,5 +1,10 @@
 # Changes
 
+## 1.1.3
+
+- The main laptop's own screen stays on when the second one comes. After sleep, KDE sometimes still thinks that the lid is
+  closed. Then it turned the own screen off, and the whole desktop moved to the second laptop.
+
 ## 1.1.2
 
 - On the second laptop, nothing hides behind the picture anymore. When you open a program there, KDE takes you to the other
