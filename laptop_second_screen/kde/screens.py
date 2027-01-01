@@ -52,6 +52,11 @@ def turn_own_on():
     return True
 
 
+def is_gone(laptop_id):
+    """True when KDE has no extra screen of this laptop anymore."""
+    return not any(screen["name"].endswith(laptop_id) for screen in _all_screens())
+
+
 def possible_size(wanted):
     """The size that an extra screen can have.
 

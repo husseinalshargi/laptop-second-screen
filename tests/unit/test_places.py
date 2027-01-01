@@ -184,6 +184,11 @@ class PlaceTest(unittest.TestCase):
         self.arrange(desktop, "right")
         self.assertEqual(desktop.places(), {1: (0, 0), 2: (1920, 0)})
 
+    def test_when_an_extra_screen_is_gone(self):
+        desktop = Desktop(screen(1, "eDP-1", 0), screen(2, SECOND, 1920, enabled=False))
+        with mock.patch.object(screens, "_kscreen", desktop):
+            self.assertEqual([screens.is_gone(Laptop(number).id) for number in (1, 2)], [True, False])
+
     def test_a_screen_that_is_off_for_a_good_reason_stays_off(self):
         off, extra = screen(1, "eDP-1", 0, enabled=False), screen(2, FIRST, 0)
         for lid_is_closed, now in ((True, [off, extra]), (False, [off, extra, screen(3, "HDMI-1", 1920)]),

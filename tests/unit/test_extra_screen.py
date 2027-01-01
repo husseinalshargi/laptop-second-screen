@@ -69,11 +69,13 @@ class Portal:
 class ExtraScreenTest(unittest.TestCase):
     def setUp(self):
         self.memory, self.portal, self.link, self.own_was_off = {}, Portal(), mock.Mock(), False
+        self.is_gone = mock.Mock(return_value=True)
         laptop = mock.Mock(recall=lambda name: self.memory.get(name, ""), remember=self.memory.__setitem__)
         for patch in (mock.patch.object(portal.Gio, "bus_watch_name_on_connection", self.portal.watch),
                       mock.patch.object(portal.Gio, "bus_unwatch_name"),
                       mock.patch.object(portal, "AT_ONCE", 0.3),
-                      mock.patch.object(extra_screen.screens, "turn_own_on", lambda: self.own_was_off),
+                      mock.patch.multiple(extra_screen.screens, turn_own_on=lambda: self.own_was_off,
+                                          is_gone=lambda laptop_id: self.is_gone()),
                       mock.patch.multiple(extra_screen, tell=mock.DEFAULT,
                                           _line_to_pipewire=self.portal.line_to_pipewire)):
             self.mocks = patch.start()
@@ -108,6 +110,15 @@ class ExtraScreenTest(unittest.TestCase):
         start = ["CreateSession", "SelectSources", "Start"]
         self.assertEqual(self.portal.calls, [*start, "Close sessio", *start], "but only once")
         self.assertTrue(self.screen.is_open())
+
+    def test_a_new_one_waits_until_the_old_one_is_gone(self):
+        """Otherwise KDE gives it another name, and arrange() never finds it."""
+        self.open()
+        asked = []
+        self.is_gone = mock.Mock(side_effect=lambda: asked.append(len(self.portal.calls)) or len(asked) > 2)
+        self.screen.open([1280, 720], self.link)
+        self.assertEqual(self.portal.calls[asked[-1]:], ["CreateSession", "SelectSources", "Start"])
+        self.assertEqual(len(asked), 3)
 
     def test_a_no_leaves_nothing_behind(self):
         self.portal.answer = 1, {}
