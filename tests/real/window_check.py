@@ -88,6 +88,7 @@ class SecondLaptop:
 def run_checks(app):
     check_the_first_start(app)
     kitchen = add_laptop(app, "kitchen", 1)
+    check_the_own_screen(app, kitchen)
     check_the_question(app, kitchen)
     attic = add_laptop(app, "attic", 2)
     check_pictures(kitchen, attic)
@@ -141,6 +142,27 @@ def add_laptop(app, name, number):
           app.desk()["code"] == "" and app.laptop(number)["name"] == name)
     check(f"{name}: KDE has a screen for it", wait_until(lambda: extra_screen(number) is not None), screens())
     return laptop
+
+
+def check_the_own_screen(app, laptop):
+    """KDE sometimes thinks that the lid is closed. Then it turns the own screen off as soon as another one comes."""
+    window = subprocess.Popen(["kdialog", "--msgbox", "my work"], stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    outputs = json.loads(subprocess.run(["kscreen-doctor", "-j"], capture_output=True, check=True).stdout)["outputs"]
+    own = next(screen for screen in outputs if whole_desktop.ID not in screen["name"])
+
+    # KDE remembers this for the two screens, as if it had had the idea itself
+    subprocess.run(["kscreen-doctor", f"output.{own['id']}.disable"], capture_output=True, check=True)
+    time.sleep(1)
+    laptop.leave()
+    wait_until(lambda: extra_screen(1) is None)
+    laptop.come_back()
+    wait_until(lambda: doing(app)[0] == "on", 25)
+    places = """print(workspace.screens.length, workspace.windowList().find(w =>
+        w.resourceClass.includes("kdialog")).output.name);"""
+    check("the own screen stays on, and the windows stay there",
+          wait_until(lambda: tell_kwin(places) == f"2 {own['name']}", 10), tell_kwin(places))
+    window.kill()
 
 
 def check_pictures(*laptops):

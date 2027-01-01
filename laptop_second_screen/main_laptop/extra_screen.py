@@ -6,6 +6,7 @@ import socket
 from gi.repository import GLib
 
 from ..dbus import handle_events
+from ..kde import screens
 from ..status import ASKING, tell
 from .hand import Hand
 from .portal import UNTIL_TAKEN_BACK, Session
@@ -32,8 +33,14 @@ class ExtraScreen:
         """Creates the screen. After a break in the connection it is still there, and then this does nothing."""
         if self.is_open() and size == self.size:
             return
-        self.close()
+        self._create(size, link)
+        if screens.turn_own_on():
+            # KEEP starting once more. KDE has moved all windows to the extra screen, and it only puts them back when
+            # that one goes away. The second time, KDE knows that both stay on.
+            self._create(size, link)
 
+    def _create(self, size, link):
+        self.close()
         self.size = size
         self._session = Session(self._bus, "ScreenCast", "make the extra screen", link.beat)
         try:

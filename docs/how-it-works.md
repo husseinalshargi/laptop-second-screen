@@ -106,6 +106,7 @@ Comments that start with `KEEP` mark these places in the code.
 | `closeable` in the window rule | the second laptop waits for minutes when its user signs out |
 | saving the permission after every start | KDE asks every time |
 | waiting for `has_room()` before every picture | the picture gets later and later on a slow network |
+| the look at the own screen right after an extra one has come | after sleep, KDE can turn the own screen off, and everything moves to the second laptop |
 | a new player for every connection on the second laptop | a decoder that is stuck stays stuck |
 | the goodbye, and that the other laptop closes first after it | the other laptop looks at an old picture for 20 seconds |
 | only the text of an error, not the error itself | about 90 MB of graphics memory stay behind after every connection |
