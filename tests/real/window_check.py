@@ -155,13 +155,14 @@ def check_the_own_screen(app, laptop):
     subprocess.run(["kscreen-doctor", f"output.{own['id']}.disable"], capture_output=True, check=True)
     time.sleep(1)
     laptop.leave()
-    wait_until(lambda: extra_screen(1) is None)
+    wait_until(lambda: doing(app)[0] == "waiting" and extra_screen(1) is None)
     laptop.come_back()
     wait_until(lambda: doing(app)[0] == "on", 25)
-    places = """print(workspace.screens.length, workspace.windowList().find(w =>
-        w.resourceClass.includes("kdialog")).output.name);"""
+    place = 'print(workspace.windowList().find(w => w.resourceClass.includes("kdialog")).output.name);'
     check("the own screen stays on, and the windows stay there",
-          wait_until(lambda: tell_kwin(places) == f"2 {own['name']}", 10), tell_kwin(places))
+          wait_until(lambda: tell_kwin(place) == own["name"], 10), tell_kwin(place))
+    check("the second screen is beside it", wait_until(lambda: sorted(screens().values()) == [0, 1920], 10), screens())
+    check("and KDE still calls it by its name", extra_screen(1) is not None, screens())
     window.kill()
 
 
@@ -280,6 +281,7 @@ def check_a_break(app, laptop):
 
     # KDE has never seen this set of screens before, and by itself it puts every extra screen on the right
     check("the other laptop is still on its side", wait_until(lambda: places() == (None, 0), 5), screens())
+    wait_until(lambda: doing(app)[0] == "waiting")
     laptop.come_back()
     check("it can come back later", wait_until(lambda: app.laptop(1)["doing"] == "on", 40), app.laptop(1))
 
@@ -296,6 +298,9 @@ def stays_for(seconds):
 def check_a_monitor(app):
     """KDE puts a new monitor on the right of all the others, also of the extra ones."""
     wait_until(lambda: places() == (3840, 0))
+
+    # The app still looks for some seconds if all screens are in the right place. Nobody is that fast with a cable.
+    time.sleep(3)
     plug_in_a_monitor(app)
     check("a new monitor is right beside the main screen", wait_until(lambda: in_line() == [2, "own", "monitor", 1]),
           screens())

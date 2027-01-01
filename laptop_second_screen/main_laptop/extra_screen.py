@@ -5,7 +5,7 @@ import socket
 
 from gi.repository import GLib
 
-from ..dbus import handle_events
+from ..dbus import handle_events, wait_for
 from ..kde import screens
 from ..status import ASKING, tell
 from .hand import Hand
@@ -41,6 +41,10 @@ class ExtraScreen:
 
     def _create(self, size, link):
         self.close()
+
+        # KEEP waiting until KDE has taken the old one away. Otherwise it gives the new one another name, and arrange()
+        # does not find it.
+        wait_for(lambda: screens.is_gone(self._laptop.id), 5, meanwhile=link.beat)
         self.size = size
         self._session = Session(self._bus, "ScreenCast", "make the extra screen", link.beat)
         try:
